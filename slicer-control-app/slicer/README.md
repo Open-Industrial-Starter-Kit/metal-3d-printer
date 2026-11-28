@@ -19,10 +19,16 @@ and adapted to this machine. GPL-3.0; the upstream licence is kept at
 | `job.py` | Running a slice: assembles the parameters, reports progress, checks the output. |
 | `schema.py` | The same parameters as a table the interface builds itself from: labels, groups, units, ranges, choices, help. |
 | `retarget.py` | Translates the engine's output into this machine's `M610`/`M611`/`M600` block dialect. |
+| `post.py` | The two routes to the machine, and the pre-flight checks that decide if a program will run. |
+| `preview.py` | Scan paths back out of a program, in bed coordinates, for the toolpath view. |
+| `profiles.py` | Saving and loading settings, and reconciling an old profile with the current schema. |
 | `test_retarget.py` | Regression tests for that translation. `python3 -m slicer.test_retarget` |
 | `test_slice.py` | End-to-end: model in, routed blocks out. `python3 -m slicer.test_slice` |
 | `test_schema.py` | That the table, the defaults and the engine agree. `python3 -m slicer.test_schema` |
 | `test_model.py` | Reading models, and the bed-fit check. `python3 -m slicer.test_model` |
+| `test_post.py` | Coordinate resolution and the envelope check. `python3 -m slicer.test_post` |
+| `test_preview.py` | That both routes preview the same part. `python3 -m slicer.test_preview` |
+| `test_profiles.py` | Profile round-trips and schema drift. `python3 -m slicer.test_profiles` |
 
 ## What had to change, and why
 
@@ -97,9 +103,12 @@ move during a scan. The bed is centred: bed 0..96 → field 77..173.
 
 ## Not done yet
 
-- **No Slicer-tab UI.** The engine, the retargeting and the settings table are
-  all callable, but `ui/pages/cam.py` is still the placeholder. Nothing in the
-  app drives this yet.
+- ~~**No Slicer-tab UI.**~~ The Slicer tab now holds both routes. See
+  `ui/slicer_panel.py`, `ui/slicer_form.py` and `ui/pages/cam.py`.
+
+- **Nothing has been printed.** Everything below the machine is exercised and
+  tested; nothing has run on hardware, and the two blockers are in the next
+  section.
 - ~~**Never run end to end.**~~ It runs. A 20×20×5 mm box slices in 0.3 s;
   two 15 mm cubes at 0.05 mm give 55 layers and 32,755 moves in 1.1 s, about
   20 ms per layer. `test_slice.py` covers it and skips without PrusaSlicer.
@@ -249,3 +258,47 @@ a 96 mm bed fits the circle exactly, and its bounding box corners reach 49.5 mm
 where the radius is 48. So the box overhanging is reported as a warning, never a
 refusal — a hard check there would reject parts that slice fine. A part wider
 than the bed is a refusal, because no placement saves it.
+
+## Two things stop a sliced program running today
+
+Both are reported by `post.py` before anything is exported, and neither is
+fixed here, because both are decisions about the machine rather than about the
+slicer.
+
+**CPU-B's soft limits are still Piccola's.** `Config.h` carries X 0…143,
+Y −145…0, Z −70…0, and OLOS's second instruction is `G53 X-238.5 Y-158.0`, its
+bed reference. `evaluateAndApplySoftLimitsForOutgoingLine` checks `G53` moves
+explicitly, so it rejects that line — and on the job path a rejection calls
+`stopJobWithReset()` and returns **without sending the app any error**. The
+machine would stop at line two of the program and nothing would say why. The
+interactive move commands do answer `softLimitExceeded`; the job path does not.
+
+**The build piston's direction is unsettled.** OLOS steps `G1 Z<layer_height>`
+after `G92 Z0`, climbing one layer height per layer — +5 mm over a hundred
+0.05 mm layers. In LPBF the platform descends as the part grows, so on OLOS's
+machine +Z is down. CPU-B's envelope runs Z −70…0, which says zero is the top
+and down is negative. Both cannot be true, and if the envelope is right then
+OLOS's step drives the piston up into the recoater blade. Nothing is inverted
+here: that is a convention to settle on the machine, and guessing it is how a
+recoater gets destroyed.
+
+## The interface
+
+| Path | What it is |
+| --- | --- |
+| `ui/pages/cam.py` | The Slicer tab: two routes behind a mode switch. |
+| `ui/slicer_panel.py` | One slicer: model, settings, slice, preview, save, send. |
+| `ui/slicer_form.py` | The settings form, generated from `schema.py`. |
+| `ui/test_slicer_ui.py` | Headless checks. `QT_QPA_PLATFORM=offscreen python3 -m ui.test_slicer_ui` |
+
+The two panels are the same widget built twice, differing only in the `Post`
+they are given. They keep **separate settings and separate profiles**: the galvo
+marks a fixed field with no gantry inertia and the gantry drags the optical head
+along every path, so their exposure and speed have no reason to agree.
+
+One inherited default is overridden in the form, and only one. OLOS's layer
+height input declares `step="0.1"`, which gives one decimal place — so the
+control could not express an LPBF layer at all: 0.05 became 0.1, and 0.075, the
+step in this machine's proven job files, became 0.1 as well. The form overrides
+the step and range and opens at `params.LAYER_HEIGHT_MM_TYPICAL`. `params.py`
+keeps OLOS's 1 mm, so the engine still reproduces OLOS exactly when asked to.

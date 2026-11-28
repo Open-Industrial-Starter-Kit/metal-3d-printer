@@ -90,6 +90,17 @@ def _spin_decimals(field):
     return max(0, min(4, len(text.split(".")[1]))) if "." in text else 0
 
 
+def form_defaults():
+    """What the form opens at: the schema's defaults with this module's
+    overrides applied. Differs from ``schema.defaults()`` in exactly the keys
+    listed in :data:`_OVERRIDES` that carry a ``default``."""
+    values = schema.defaults()
+    for key, over in _OVERRIDES.items():
+        if "default" in over:
+            values[key] = over["default"]
+    return values
+
+
 class _GroupHeader(QPushButton):
     """A section's title, which is also its expand/collapse control."""
 
@@ -376,4 +387,11 @@ class SettingsForm(QScrollArea):
             g.apply(values)
 
     def reset(self):
-        self.apply(schema.defaults())
+        """Back to how the form opened.
+
+        Not ``schema.defaults()``: that carries OLOS's 1 mm layer height, which
+        is outside the range the control allows and so arrives clamped to
+        0.2 mm -- making Reset land somewhere the form never started. See
+        ``_OVERRIDES``.
+        """
+        self.apply(form_defaults())

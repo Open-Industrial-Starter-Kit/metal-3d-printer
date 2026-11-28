@@ -23,15 +23,16 @@ import os
 import re
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QStandardPaths, QThread, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QWidget, QFrame, QVBoxLayout, QHBoxLayout, QLabel, QProgressBar,
     QFileDialog, QSizePolicy, QSplitter, QMessageBox, QStackedWidget,
-    QButtonGroup, QPushButton, QScrollArea,
+    QButtonGroup, QPushButton, QScrollArea, QComboBox, QInputDialog,
 )
 
-from slicer import job, model as model_mod, post as post_mod, preview as preview_mod
+from slicer import (job, model as model_mod, post as post_mod,
+                    preview as preview_mod, profiles as profiles_mod)
 
 from ui.scale import fs, px, autoscale
 from ui.theme import (BORDER, ERR_C, LIGHT, PANEL, RUN_C, TXT, TXT2, TXT3,
@@ -153,10 +154,12 @@ class SlicerPanel(QWidget):
     #: queue needs no change.
     gcode_exported = Signal(list, str)
 
-    def __init__(self, post, export_root, parent=None):
+    def __init__(self, post, export_root, profile_root=None, parent=None):
         super().__init__(parent)
         self._post = post
         self._export_root = export_root
+        self._profiles = profiles_mod.ProfileStore(
+            profile_root or default_profile_root(), post.suffix)
         self._model = None
         self._task = None
         self._inspect = None
@@ -169,6 +172,7 @@ class SlicerPanel(QWidget):
             x.layout().setSpacing(px(8))))
 
         root.addWidget(self._build_header())
+        root.addWidget(self._build_profile_bar())
 
         split = QSplitter(Qt.Horizontal)
         split.setChildrenCollapsible(False)
@@ -211,6 +215,139 @@ class SlicerPanel(QWidget):
         self._route_lbl.setMaximumWidth(px(340))
         h.addWidget(self._route_lbl)
         return bar
+
+    def _build_profile_bar(self):
+        """Saved settings. 220 of them is more than anyone retypes."""
+        bar = QFrame()
+        h = QHBoxLayout(bar)
+        autoscale(bar, lambda x: (
+            x.layout().setContentsMargins(0, 0, 0, 0),
+            x.layout().setSpacing(px(6))))
+
+        h.addWidget(lbl("Profile", sz=12, color=TXT2))
+
+        self._profile_box = QComboBox()
+        autoscale(self._profile_box, lambda x: (
+            x.setMinimumWidth(px(190)),
+            x.setMinimumHeight(px(26)),
+            x.setStyleSheet(
+                f"QComboBox {{ background: {WHITE}; border: 1px solid {BORDER};"
+                f" border-radius: {px(4)}px; padding: {px(1)}px {px(6)}px;"
+                f" font-size: {fs(12)}px; }}"
+                f"QComboBox::drop-down {{ border: none; width: {px(16)}px; }}")))
+        self._profile_box.activated.connect(self._on_profile_chosen)
+        h.addWidget(self._profile_box)
+
+        self._save_profile_btn = btn("Save As…", min_w=86, h=28)
+        self._save_profile_btn.clicked.connect(self._save_profile)
+        h.addWidget(self._save_profile_btn)
+
+        self._delete_profile_btn = btn("Delete", min_w=70, h=28)
+        self._delete_profile_btn.clicked.connect(self._delete_profile)
+        h.addWidget(self._delete_profile_btn)
+
+        self._reset_btn = btn("Reset", min_w=70, h=28)
+        self._reset_btn.clicked.connect(self._reset_settings)
+        h.addWidget(self._reset_btn)
+
+        h.addStretch(1)
+        self._profile_note = lbl("", sz=11, color=TXT2)
+        self._profile_note.setWordWrap(True)
+        self._profile_note.setMaximumWidth(px(420))
+        h.addWidget(self._profile_note)
+
+        for b in (self._save_profile_btn, self._delete_profile_btn,
+                  self._reset_btn):
+            autoscale(b, self._style_disabled)
+        self._refresh_profiles()
+        return bar
+
+    # ── profiles ────────────────────────────────────────────────────────────
+
+    #: The first entry is not a profile, it is the absence of one.
+    _NO_PROFILE = "— defaults —"
+
+    def _refresh_profiles(self, select=None):
+        self._profile_box.blockSignals(True)
+        self._profile_box.clear()
+        self._profile_box.addItem(self._NO_PROFILE)
+        for name in self._profiles.names():
+            self._profile_box.addItem(name)
+        if select:
+            index = self._profile_box.findText(select)
+            if index >= 0:
+                self._profile_box.setCurrentIndex(index)
+        self._profile_box.blockSignals(False)
+        self._delete_profile_btn.setEnabled(
+            self._profile_box.currentIndex() > 0)
+
+    def _on_profile_chosen(self, index):
+        if index <= 0:
+            self._profile_note.setText("")
+            self._delete_profile_btn.setEnabled(False)
+            return
+        name = self._profile_box.itemText(index)
+        try:
+            report = self._profiles.load(name)
+        except profiles_mod.ProfileError as exc:
+            self._profile_note.setText(str(exc))
+            return
+        self._form.apply(report.values)
+        self._refresh_model_line()
+        # What it could not apply, said out loud. A profile that silently
+        # loaded half of itself is worse than one that failed.
+        notes = report.notes()
+        self._profile_note.setText(
+            f"Loaded {name}." if report.ok
+            else f"Loaded {name}. " + "  ".join(notes))
+        self._delete_profile_btn.setEnabled(True)
+
+    def _save_profile(self):
+        current = self._profile_box.currentText()
+        suggested = "" if current == self._NO_PROFILE else current
+        name, ok = QInputDialog.getText(self, "Save profile",
+                                        "Name this profile:", text=suggested)
+        if not ok or not name.strip():
+            return
+        name = name.strip()
+        if self._profiles.exists(name):
+            answer = QMessageBox.question(
+                self, "Replace profile?",
+                f"A profile named {name!r} already exists. Replace it?",
+                QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
+            if answer != QMessageBox.Yes:
+                return
+        try:
+            self._profiles.save(name, self._form.values())
+        except profiles_mod.ProfileError as exc:
+            self._profile_note.setText(str(exc))
+            return
+        self._refresh_profiles(select=name)
+        self._profile_note.setText(f"Saved {name}.")
+
+    def _delete_profile(self):
+        index = self._profile_box.currentIndex()
+        if index <= 0:
+            return
+        name = self._profile_box.itemText(index)
+        answer = QMessageBox.question(
+            self, "Delete profile?", f"Delete the profile {name!r}?",
+            QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            self._profiles.delete(name)
+        except profiles_mod.ProfileError as exc:
+            self._profile_note.setText(str(exc))
+            return
+        self._refresh_profiles()
+        self._profile_note.setText(f"Deleted {name}.")
+
+    def _reset_settings(self):
+        self._form.reset()
+        self._refresh_model_line()
+        self._refresh_profiles()
+        self._profile_note.setText("Settings reset to defaults.")
 
     def _build_model_side(self):
         side = QFrame()
@@ -622,6 +759,15 @@ class SlicerPanel(QWidget):
             self._task.wait(15000)
         if self._inspect and self._inspect.isRunning():
             self._inspect.wait(5000)
+
+
+def default_profile_root():
+    """Where profiles live. Beside the app's other settings, not in the export
+    folder -- that one is cleaned out as uploads complete."""
+    base = QStandardPaths.writableLocation(
+        QStandardPaths.AppConfigLocation) or os.path.expanduser(
+            "~/.oisk-metal-printer")
+    return os.path.join(base, "slicer-profiles")
 
 
 def _safe_stem(name):

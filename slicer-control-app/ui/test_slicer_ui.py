@@ -97,11 +97,15 @@ def test_form_opens_at_schema_defaults_apart_from_the_layer_height():
     """One deliberate divergence, and it must stay the only one. OLOS ships
     layerHeight = 1 mm, which is not a powder-bed layer; the form opens at
     params.LAYER_HEIGHT_MM_TYPICAL instead."""
-    from ui.slicer_form import SettingsForm
+    from ui.slicer_form import SettingsForm, form_defaults
     v, d = SettingsForm().values(), schema.defaults()
     differing = {k for k in d if v[k] != d[k]}
     assert differing == {"layer_height"}, differing
     assert v["layer_height"] == params.LAYER_HEIGHT_MM_TYPICAL
+    # And the declared opening state must match what the form actually does,
+    # or Reset lands somewhere the form never started.
+    assert form_defaults() == v, \
+        {k: (form_defaults()[k], v[k]) for k in v if form_defaults()[k] != v[k]}
 
 
 @check
@@ -308,6 +312,87 @@ def test_the_background_inspection_lands():
         assert any("separate parts" in n.text for n in panel._notes.notes), \
             panel._notes.notes
     page.shutdown()
+
+
+# ── profiles ────────────────────────────────────────────────────────────────
+
+@check
+def test_a_profile_round_trips_through_the_panel():
+    """Saved from the form, loaded back into it, including into groups the
+    operator never opened."""
+    from ui.slicer_panel import SlicerPanel
+    with tempfile.TemporaryDirectory() as d:
+        panel = SlicerPanel(post_mod.GalvoPost(), os.path.join(d, "out"),
+                            profile_root=os.path.join(d, "profiles"))
+        panel._form.apply({"layer_height": 0.04, "infill_power": 61,
+                           "slanted_surface_skin_power": 39})
+        panel._profiles.save("Test", panel._form.values())
+        panel._form.reset()
+        assert panel._form.values()["infill_power"] != 61
+        panel._refresh_profiles(select="Test")
+        panel._on_profile_chosen(panel._profile_box.findText("Test"))
+        v = panel._form.values()
+        assert v["layer_height"] == 0.04, v["layer_height"]
+        assert v["infill_power"] == 61
+        assert v["slanted_surface_skin_power"] == 39
+        panel.shutdown()
+
+
+@check
+def test_the_two_routes_do_not_see_each_others_profiles():
+    """A gantry profile is not a galvo profile, and offering one in the other's
+    list is an invitation to load it."""
+    from ui.slicer_panel import SlicerPanel
+    with tempfile.TemporaryDirectory() as d:
+        root = os.path.join(d, "profiles")
+        a = SlicerPanel(post_mod.GantryPost(), os.path.join(d, "o1"),
+                        profile_root=root)
+        b = SlicerPanel(post_mod.GalvoPost(), os.path.join(d, "o2"),
+                        profile_root=root)
+        a._profiles.save("Mine", a._form.values())
+        a._refresh_profiles()
+        b._refresh_profiles()
+        assert "Mine" in [a._profile_box.itemText(i)
+                          for i in range(a._profile_box.count())]
+        assert "Mine" not in [b._profile_box.itemText(i)
+                              for i in range(b._profile_box.count())]
+        a.shutdown(); b.shutdown()
+
+
+@check
+def test_loading_a_drifted_profile_says_what_it_could_not_apply():
+    """A profile that silently loads half of itself is worse than one that
+    fails, because the operator believes the configuration is restored."""
+    import json
+    from ui.slicer_panel import SlicerPanel
+    with tempfile.TemporaryDirectory() as d:
+        root = os.path.join(d, "profiles")
+        panel = SlicerPanel(post_mod.GalvoPost(), os.path.join(d, "out"),
+                            profile_root=root)
+        store = panel._profiles
+        os.makedirs(store.dir, exist_ok=True)
+        with open(store.path_for("Old"), "w") as f:
+            json.dump({"format": 1, "settings": {"layer_height": 0.06,
+                                                 "chamber_humidity": 12}}, f)
+        panel._refresh_profiles(select="Old")
+        panel._on_profile_chosen(panel._profile_box.findText("Old"))
+        assert panel._form.values()["layer_height"] == 0.06
+        assert "chamber_humidity" in panel._profile_note.text(), \
+            panel._profile_note.text()
+        panel.shutdown()
+
+
+@check
+def test_reset_returns_the_form_to_its_opening_state():
+    from ui.slicer_panel import SlicerPanel
+    with tempfile.TemporaryDirectory() as d:
+        panel = SlicerPanel(post_mod.GalvoPost(), os.path.join(d, "out"),
+                            profile_root=os.path.join(d, "profiles"))
+        opening = panel._form.values()
+        panel._form.apply({"infill_power": 7, "layer_height": 0.19})
+        panel._reset_settings()
+        assert panel._form.values() == opening
+        panel.shutdown()
 
 
 # ── the whole way through ───────────────────────────────────────────────────
