@@ -38,17 +38,12 @@ staged before the machine takes it.
 import os
 
 from PySide6.QtCore import Qt, QStandardPaths, Signal
-from PySide6.QtWidgets import (
-    QWidget, QFrame, QVBoxLayout, QHBoxLayout, QButtonGroup, QPushButton,
-    QStackedWidget,
-)
-from PySide6.QtGui import QCursor
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QStackedWidget
 
 from slicer import post as post_mod
 
-from ui.scale import fs, px, autoscale
-from ui.theme import BG, BORDER, LIGHT, TXT2, WHITE
-from ui.widgets import lbl
+from ui.scale import px, autoscale
+from ui.theme import BG
 
 #: ``(key, button label, Post class)``. The keys are internal and deliberately
 #: stable: they name the export folders (``cam-exports/<key>/``), so relabelling
@@ -57,33 +52,6 @@ MODES = (
     ("gantry", "Gantry", post_mod.GantryPost),
     ("galvo", "Galvo", post_mod.GalvoPost),
 )
-
-
-def _mode_btn(text, active=False):
-    """Segmented-control button, matching the step and speed toggles elsewhere
-    in the app and the mode switch on the Piccola CAM page."""
-    b = QPushButton(text)
-    b.setCheckable(True)
-    b.setChecked(active)
-    b.setCursor(QCursor(Qt.PointingHandCursor))
-
-    def style(x):
-        x.setMinimumWidth(px(96))
-        x.setFixedHeight(px(34))
-        x.setStyleSheet(f"""
-            QPushButton {{
-                background: {LIGHT}; border-radius: {px(8)}px;
-                border: 1px solid {BORDER}; font-size: {fs(14)}px;
-                padding: 0 {px(14)}px;
-            }}
-            QPushButton:checked {{
-                background: {WHITE}; border: 1.5px solid #999;
-                font-weight: bold;
-            }}
-            QPushButton:hover {{ background: #E8E8E8; }}
-        """)
-
-    return autoscale(b, style)
 
 
 class CamPage(QWidget):
@@ -106,34 +74,14 @@ class CamPage(QWidget):
 
         root = QVBoxLayout(self)
         autoscale(self, lambda x: (
-            x.layout().setContentsMargins(px(10), px(8), px(10), px(10)),
-            x.layout().setSpacing(px(8))))
-
-        root.addWidget(self._build_header())
-        self._stack = QStackedWidget()
-        root.addWidget(self._stack, 1)
-
-    def _build_header(self):
-        bar = QFrame()
-        h = QHBoxLayout(bar)
-        autoscale(bar, lambda x: (
-            x.layout().setContentsMargins(0, 0, 0, 0),
+            x.layout().setContentsMargins(px(10), px(6), px(10), px(6)),
             x.layout().setSpacing(px(6))))
 
-        self._group = QButtonGroup(self)
-        self._group.setExclusive(True)
-        for i, (key, label, _post) in enumerate(MODES):
-            b = _mode_btn(label, active=(i == 0))
-            self._group.addButton(b, i)
-            h.addWidget(b)
-        self._group.idClicked.connect(
-            lambda i: self.set_mode(MODES[i][0]))
-
-        h.addSpacing(px(12))
-        self._hint = lbl("", sz=11, color=TXT2)
-        self._hint.setWordWrap(True)
-        h.addWidget(self._hint, 1)
-        return bar
+        # No header row of its own any more: the route switch lives at the
+        # head of each panel's header, because two buttons do not deserve a row
+        # between the top of the page and the part.
+        self._stack = QStackedWidget()
+        root.addWidget(self._stack, 1)
 
     # ── modes ───────────────────────────────────────────────────────────────
 
@@ -145,7 +93,9 @@ class CamPage(QWidget):
         from ui.slicer_panel import SlicerPanel
 
         post_cls = dict((k, p) for k, _l, p in MODES)[key]
-        panel = SlicerPanel(post_cls(), self.export_root())
+        routes = tuple((k, label, cls.description) for k, label, cls in MODES)
+        panel = SlicerPanel(post_cls(), self.export_root(),
+                            routes=routes, on_route=self.set_mode)
         panel.gcode_exported.connect(self.gcode_exported.emit)
         self._panels[key] = panel
         self._index[key] = self._stack.addWidget(panel)
@@ -154,9 +104,9 @@ class CamPage(QWidget):
         self._ensure_panel(key)
         self._current = key
         self._stack.setCurrentIndex(self._index[key])
-        for i, (k, _l, _p) in enumerate(MODES):
-            if k == key:
-                self._group.button(i).setChecked(True)
+        # Every panel draws its own copy of the switch, so they all follow.
+        for panel in self._panels.values():
+            panel.set_route(key)
 
     def current_mode(self):
         return self._current

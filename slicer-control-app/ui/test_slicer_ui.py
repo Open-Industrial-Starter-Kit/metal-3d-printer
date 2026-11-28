@@ -218,6 +218,43 @@ def test_the_two_routes_keep_separate_settings():
 
 
 @check
+def test_every_panels_route_switch_follows_the_page():
+    """Each panel draws its own copy of the switch, so that two buttons do not
+    need a row between the top of the page and the part. Copies can disagree,
+    so the page sets the route on all of them and this checks it does."""
+    from ui.pages.cam import CamPage
+    page = CamPage()
+    page.set_mode("gantry")
+    page.set_mode("galvo")
+
+    def checked(panel):
+        return [b.text() for b in panel._route_group.buttons() if b.isChecked()]
+
+    assert checked(page._panels["gantry"]) == ["Galvo"], "a stale switch"
+    assert checked(page._panels["galvo"]) == ["Galvo"]
+
+    # Clicking the switch inside a panel must move the page, not just itself.
+    page._panels["galvo"]._on_route("gantry")
+    assert page.current_mode() == "gantry"
+    assert checked(page._panels["galvo"]) == ["Gantry"]
+    assert checked(page._panels["gantry"]) == ["Gantry"]
+    page.shutdown()
+
+
+@check
+def test_the_route_descriptions_survive_as_tooltips():
+    """They used to be a paragraph beside the model name, costing a row to
+    restate the two words on the buttons. Moved, not deleted."""
+    from ui.pages.cam import CamPage
+    page = CamPage()
+    page.set_mode("gantry")
+    tips = [b.toolTip() for b in page._panels["gantry"]._route_group.buttons()]
+    assert all(tips), tips
+    assert any("mirrors scan" in t for t in tips), tips
+    page.shutdown()
+
+
+@check
 def test_each_route_gets_the_right_post():
     from ui.pages.cam import CamPage
     page = CamPage()

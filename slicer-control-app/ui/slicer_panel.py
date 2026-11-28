@@ -154,9 +154,16 @@ class SlicerPanel(QWidget):
     #: queue needs no change.
     gcode_exported = Signal(list, str)
 
-    def __init__(self, post, export_root, profile_root=None, parent=None):
+    def __init__(self, post, export_root, profile_root=None, routes=(),
+                 on_route=None, parent=None):
         super().__init__(parent)
         self._post = post
+        #: ``[(key, label)]`` for the route switch this panel draws at the left
+        #: of its header, and the callback that changes route. The page owns
+        #: the decision; each panel draws its own copy of the control so the
+        #: switch can share the header's row instead of needing one above it.
+        self._routes = tuple(routes)
+        self._on_route = on_route
         self._export_root = export_root
         self._profiles = profiles_mod.ProfileStore(
             profile_root or default_profile_root(), post.suffix)
@@ -168,11 +175,10 @@ class SlicerPanel(QWidget):
 
         root = QVBoxLayout(self)
         autoscale(self, lambda x: (
-            x.layout().setContentsMargins(px(10), px(8), px(10), px(10)),
-            x.layout().setSpacing(px(8))))
+            x.layout().setContentsMargins(px(10), px(6), px(10), px(8)),
+            x.layout().setSpacing(px(6))))
 
         root.addWidget(self._build_header())
-        root.addWidget(self._build_profile_bar())
 
         split = QSplitter(Qt.Horizontal)
         split.setChildrenCollapsible(False)
@@ -193,13 +199,23 @@ class SlicerPanel(QWidget):
     # ── header ──────────────────────────────────────────────────────────────
 
     def _build_header(self):
+        """The model on the left, profiles on the right, in one row.
+
+        These were two rows, with the route's description filling the space to
+        the right of the model. Three rows of chrome stood between the top of
+        the page and the part, and the description only restated the Gantry and
+        Galvo buttons directly above it -- it is a tooltip on those buttons now,
+        where it costs no height.
+        """
         bar = QFrame()
         h = QHBoxLayout(bar)
         autoscale(bar, lambda x: (
             x.layout().setContentsMargins(0, 0, 0, 0),
-            x.layout().setSpacing(px(10))))
+            x.layout().setSpacing(px(8))))
 
-        self._open_btn = btn("Open Model…", bold=True, min_w=120)
+        self._build_route_switch(h)
+
+        self._open_btn = btn("Open Model…", bold=True, min_w=116, h=28)
         self._open_btn.clicked.connect(self._choose_model)
         h.addWidget(self._open_btn)
 
@@ -210,26 +226,61 @@ class SlicerPanel(QWidget):
         h.addWidget(self._size_lbl)
         h.addStretch(1)
 
-        self._route_lbl = lbl(self._post.description, sz=11, color=TXT3)
-        self._route_lbl.setWordWrap(True)
-        self._route_lbl.setMaximumWidth(px(340))
-        h.addWidget(self._route_lbl)
+        self._build_profile_widgets(h)
         return bar
 
-    def _build_profile_bar(self):
-        """Saved settings. 220 of them is more than anyone retypes."""
-        bar = QFrame()
-        h = QHBoxLayout(bar)
-        autoscale(bar, lambda x: (
-            x.layout().setContentsMargins(0, 0, 0, 0),
-            x.layout().setSpacing(px(6))))
+    def _build_route_switch(self, h):
+        """Gantry or Galvo, at the head of the row.
 
+        Each panel draws its own, rather than the page keeping one above them.
+        Two buttons do not deserve a row of their own, and the page sets the
+        mode on every panel, so the copies cannot disagree.
+        """
+        if not self._routes:
+            return
+        self._route_group = QButtonGroup(self)
+        self._route_group.setExclusive(True)
+        for i, (key, label, description) in enumerate(self._routes):
+            b = QPushButton(label)
+            b.setCheckable(True)
+            b.setChecked(key == self._post.suffix)
+            b.setCursor(QCursor(Qt.PointingHandCursor))
+            b.setToolTip(description)
+            autoscale(b, self._style_route_btn)
+            self._route_group.addButton(b, i)
+            h.addWidget(b)
+        if self._on_route:
+            self._route_group.idClicked.connect(
+                lambda i: self._on_route(self._routes[i][0]))
+        h.addSpacing(px(8))
+
+    @staticmethod
+    def _style_route_btn(x):
+        x.setFixedHeight(px(28))
+        x.setMinimumWidth(px(78))
+        x.setStyleSheet(f"""
+            QPushButton {{
+                background: {LIGHT}; border: 1px solid {BORDER};
+                border-radius: {px(7)}px; font-size: {fs(13)}px; color: {TXT};
+                padding: 0 {px(10)}px;
+            }}
+            QPushButton:checked {{
+                background: {WHITE}; border: 1.5px solid #999; font-weight: bold;
+            }}
+            QPushButton:hover {{ background: #E8E8E8; }}
+        """)
+
+    def _build_profile_widgets(self, h):
+        """Saved settings. 220 of them is more than anyone retypes.
+
+        Added to the header's row rather than owning one of its own.
+        """
         h.addWidget(lbl("Profile", sz=12, color=TXT2))
 
         self._profile_box = QComboBox()
         autoscale(self._profile_box, lambda x: (
-            x.setMinimumWidth(px(190)),
-            x.setMinimumHeight(px(26)),
+            x.setMinimumWidth(px(170)),
+            x.setMinimumHeight(px(28)),
             x.setStyleSheet(
                 f"QComboBox {{ background: {WHITE}; border: 1px solid {BORDER};"
                 f" border-radius: {px(4)}px; padding: {px(1)}px {px(6)}px;"
@@ -238,29 +289,26 @@ class SlicerPanel(QWidget):
         self._profile_box.activated.connect(self._on_profile_chosen)
         h.addWidget(self._profile_box)
 
-        self._save_profile_btn = btn("Save As…", min_w=86, h=28)
+        self._save_profile_btn = btn("Save As…", min_w=80, h=28)
         self._save_profile_btn.clicked.connect(self._save_profile)
         h.addWidget(self._save_profile_btn)
 
-        self._delete_profile_btn = btn("Delete", min_w=70, h=28)
+        self._delete_profile_btn = btn("Delete", min_w=64, h=28)
         self._delete_profile_btn.clicked.connect(self._delete_profile)
         h.addWidget(self._delete_profile_btn)
 
-        self._reset_btn = btn("Reset", min_w=70, h=28)
+        self._reset_btn = btn("Reset", min_w=64, h=28)
         self._reset_btn.clicked.connect(self._reset_settings)
         h.addWidget(self._reset_btn)
-
-        h.addStretch(1)
-        self._profile_note = lbl("", sz=11, color=TXT2)
-        self._profile_note.setWordWrap(True)
-        self._profile_note.setMaximumWidth(px(420))
-        h.addWidget(self._profile_note)
 
         for b in (self._save_profile_btn, self._delete_profile_btn,
                   self._reset_btn):
             autoscale(b, self._style_disabled)
         self._refresh_profiles()
-        return bar
+
+        # What a profile load could not apply goes beside the view switch,
+        # which already has room for a line of status.
+        self._profile_note = lbl("", sz=11, color=TXT2)
 
     # ── profiles ────────────────────────────────────────────────────────────
 
@@ -354,7 +402,7 @@ class SlicerPanel(QWidget):
         v = QVBoxLayout(side)
         autoscale(side, lambda x: (
             x.layout().setContentsMargins(0, 0, 0, 0),
-            x.layout().setSpacing(px(6))))
+            x.layout().setSpacing(px(4))))
 
         # Imported here rather than at module scope: both bring up an
         # offscreen GL context, and a headless test of the form should not
@@ -411,14 +459,15 @@ class SlicerPanel(QWidget):
             h.addWidget(b)
         self._view_group.idClicked.connect(self._show_view)
         h.addStretch(1)
+        h.addWidget(self._profile_note)
         self._path_stats = lbl("", sz=11, color=TXT2)
         h.addWidget(self._path_stats)
         return bar
 
     @staticmethod
     def _style_view_btn(x):
-        x.setFixedHeight(px(26))
-        x.setMinimumWidth(px(78))
+        x.setFixedHeight(px(24))
+        x.setMinimumWidth(px(74))
         x.setStyleSheet(f"""
             QPushButton {{
                 background: {LIGHT}; border: 1px solid {BORDER};
@@ -692,6 +741,14 @@ class SlicerPanel(QWidget):
             return
         self.gcode_exported.emit([self._out_path], "machine")
         self._status.setText("Sent to the upload queue")
+
+    def set_route(self, key):
+        """Follow the page's choice of route on this panel's own switch."""
+        if not self._routes:
+            return
+        for i, (k, _label, _d) in enumerate(self._routes):
+            if k == key:
+                self._route_group.button(i).setChecked(True)
 
     def blocking_failures(self):
         """Why this program may not leave the panel, or an empty list.
