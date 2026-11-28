@@ -19,7 +19,7 @@ passthrough — see [`../firmware/CPU-C/README.md`](../firmware/CPU-C/README.md)
 |---|---|---|
 | **Files** | Jobs on CPU-B's SD card: search, sort, upload, download, rename, delete. Uploads go out as `startFileTransfer` + `fcl` chunks. | `ui/pages/file_manager.py` |
 | **Controls** | Jog pad (XY + Z), step size and speed, homing, unlock, soft reset, work-zero buttons, Go to XY₀, Type coordinates, Dry run, Facing, Frame. | `ui/pages/controls.py` |
-| **Slicer** | Empty placeholder. This is where layer generation will go. | `ui/pages/cam.py` |
+| **Slicer** | Two slicers behind a mode switch: **Gantry** (the optics ride the gantry to every scan path) and **Galvo** (the gantry holds still and the mirrors scan). Open a model, set it up, slice, preview the scan paths, save or send. Settings and profiles are kept separate per route. | `ui/pages/cam.py`, `ui/slicer_panel.py`, `ui/slicer_form.py`, `slicer/` |
 | **Live Preview** | 3-D view of the opened job's toolpath with live position; already-cut path in orange. | `ui/pages/live_preview.py` |
 | **Console** | Raw TX/RX with the machine; send JSON or G-code by hand; save the log. | `ui/pages/console.py` |
 | **App menu** | Machine name, hardware settings, machine info and job history, firmware debug toggles, graphics mode. | `ui/app_menu.py` |
@@ -63,10 +63,10 @@ Each removal was its own commit, so `git log -- slicer-control-app` shows what w
 why, and any one can be read back in isolation.
 
 - **The CAM subsystem.** Kiri:Moto and EasyTrace5000 generate *milling* toolpaths, so
-  none of that work transfers to laser scan paths. `ui/pages/cam.py` is now an empty
-  placeholder that keeps the page's interface (`gcode_exported`, `wire`, `export_root`,
-  `shutdown`), so the export hand-off and upload queue in `main_window.py` stay wired for
-  a real slicer to emit into.
+  none of that work transferred to laser scan paths. What did transfer is the export
+  hand-off: `gcode_exported` still feeds the upload queue in `main_window.py`, and
+  `export_root` is still where a program is staged before the machine takes it. The page
+  itself is now the slicer — see `slicer/README.md`.
 - **The laser distance sensor**, which this machine does not have — with the flows that
   existed only to consume it: edge finding, centre detection, height map, 3D scanning,
   and the laser-zero move.
@@ -98,3 +98,28 @@ jog pad is X/Y/Z only.
 **Not yet connected to this machine at all:** nothing here knows about layers, the galvo,
 the recoater or CPU-C. Driving a build means using CPU-B's `sendFileToCPUC` and CPU-C's
 layer API, neither of which this app calls yet.
+
+## The Slicer
+
+Two routes to the same machine, behind the mode switch at the top of the page.
+
+| Route | What it does | When it is right |
+|---|---|---|
+| **Gantry** | Leaves the program as a stage file. The optics ride the gantry to every scan path, the way OLOS does it. | Parts larger than the galvo field. |
+| **Galvo** | Splits it into `M610`/`M611`/`M600` blocks, so the gantry only recoats and the mirrors scan. | What the machine is built to do. The part must fit the field. |
+
+Open a model (STL, 3MF, OBJ or AMF), adjust the settings, press **Slice**, look
+at the scan paths in the Toolpath view, and then **Save…** or **Send to
+Machine**. Sending hands the program to the same upload queue the Facing program
+uses. Each route keeps its own settings and its own named profiles.
+
+The slicing engine is OLOS's, vendored and adapted;
+[`slicer/README.md`](slicer/README.md) covers what it is, what had to change,
+and what is still unverified.
+
+**Nothing has been printed with it yet.** Two things stop a sliced program
+running, both reported in the panel before anything is exported, and both
+decisions about the machine rather than about the slicer: CPU-B's soft limits
+are still the Piccola envelope and reject OLOS's bed reference *silently* during
+a job, and the build piston's direction convention is unsettled. Both are
+written up in `slicer/README.md`.
