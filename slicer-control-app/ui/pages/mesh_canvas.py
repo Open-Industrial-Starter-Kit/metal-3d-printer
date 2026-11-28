@@ -193,6 +193,27 @@ class MeshCanvas(QWidget):
         self._message = text
         self.update()
 
+    def set_diagonal(self, diag: float) -> None:
+        """Re-frame the camera for a differently sized object.
+
+        The constructor takes the bounding diagonal because this canvas was
+        built for one reconstructed scan per session, where the size is known
+        once. The slicer loads model after model, and a camera framed for a
+        200 mm part leaves a 5 mm one invisible, so the derived distances are
+        recomputed here rather than left to the constructor alone.
+
+        Resets the view, because keeping a zoom level that was meaningful for
+        the previous object's scale is not meaningful for this one.
+        """
+        self._diag = max(float(diag), 1e-6)
+        base = (self._diag / 2) / math.tan(math.radians(_FOV_DEG / 2)) * 1.5
+        home_vec = (0.55, -0.75, 0.6)
+        vlen = math.sqrt(sum(c * c for c in home_vec))
+        self._home_dist = base * vlen
+        self._min_dist = max(self._diag * 0.08, 0.5)
+        self._max_dist = self._diag * 8
+        self.reset_view()
+
     # ── view control (mirrors PlyCanvas so the two feel identical) ───────────
 
     def reset_view(self):

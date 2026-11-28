@@ -1,0 +1,379 @@
+"""
+ui/slicer_form.py
+The settings form, built from ``slicer/schema.py`` rather than written out.
+
+220 controls, two slicers. Writing them by hand would mean writing them twice,
+and the second copy would start drifting from the first the day someone changed
+one. So the form walks the schema: each group becomes a collapsible section,
+each field becomes a control chosen from its ``kind``, and the gantry and galvo
+panels are this same widget constructed twice.
+
+**Group bodies are built on first expand.** Constructing 220 spin boxes with
+their stylesheets costs real time at startup, and an operator opens two or three
+sections. ``ui/pages/cam.py`` in the Piccola app made the same call for its
+webviews and recorded the same reason.
+"""
+
+from PySide6.QtCore import QLocale, Qt, Signal
+from PySide6.QtWidgets import (
+    QWidget, QFrame, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel,
+    QPushButton, QScrollArea, QSpinBox, QDoubleSpinBox, QComboBox, QSizePolicy,
+)
+from PySide6.QtGui import QCursor
+
+from slicer import schema
+from slicer.params import (LAYER_HEIGHT_MM_RANGE as _LH_RANGE,
+                           LAYER_HEIGHT_MM_TYPICAL as _LH_TYPICAL)
+
+from ui.scale import fs, px, autoscale
+from ui.theme import BORDER, LIGHT, PANEL, TXT, TXT2, TXT3, WHITE
+from ui.widgets import lbl, toggle_switch
+
+#: See the note in ``_number_control``: millimetres are not a place for the
+#: system's thousands separator.
+_C_LOCALE = QLocale(QLocale.C)
+_C_LOCALE.setNumberOptions(QLocale.OmitGroupSeparator)
+
+#: Spin-box bounds where the schema declares none. Wide enough never to clip a
+#: legitimate value, finite because Qt needs a number.
+_WIDE = 1e6
+
+#: Where upstream's own input metadata cannot express a value this machine
+#: needs, and the control has to override it.
+#:
+#: ``layer_height`` is the whole reason this table exists. OLOS's input declares
+#: ``step="0.1"``, which gives one decimal place -- so the control literally
+#: cannot hold an LPBF layer height. 0.05 rounds to 0.1, and 0.075, the step in
+#: this machine's proven job files, rounds to 0.1 as well. Inheriting that step
+#: faithfully would make the field useless for the only thing it is for here.
+#: The bounds come from ``params.LAYER_HEIGHT_MM_RANGE``, which exists for this.
+#: The ``default`` override is the one place this form deliberately disagrees
+#: with ``params.defaults()``, and it is deliberate rather than the artefact of
+#: a clamp. Qt would clamp the inherited 1 mm to the range's top, 0.2 mm, which
+#: is still four times a typical layer and would be an accident rather than a
+#: choice. The form opens at ``LAYER_HEIGHT_MM_TYPICAL``. ``params.py`` keeps
+#: OLOS's 1 mm, so the engine still reproduces OLOS exactly when asked to; this
+#: is only what the interface starts at. ``test_slicer_form.py`` asserts that
+#: this is the *only* key where the two differ.
+_OVERRIDES = {
+    "layer_height": {"step": 0.005, "decimals": 3,
+                     "minimum": _LH_RANGE[0], "maximum": _LH_RANGE[1],
+                     "default": _LH_TYPICAL},
+}
+
+
+def _decimals_of(value):
+    """How many decimal places a number actually uses."""
+    if value is None or float(value) == int(float(value)):
+        return 0
+    text = f"{float(value):.6f}".rstrip("0")
+    return len(text.split(".")[1]) if "." in text else 0
+
+
+def _spin_decimals(field):
+    """How many decimals a control needs.
+
+    Upstream's ``step`` states its intent and is used where it exists. Where it
+    does not, two is the floor and the default's own precision raises it --
+    ``bed_offset_x`` is -238.5 with no declared step, and a control that cannot
+    hold the half is a control that silently changes the bed reference.
+    """
+    override = _OVERRIDES.get(field.key, {})
+    if "decimals" in override:
+        return override["decimals"]
+    if field.percent:
+        return 1
+    step = field.step
+    if step is None:
+        return max(2, _decimals_of(field.default))
+    text = f"{step:f}".rstrip("0")
+    return max(0, min(4, len(text.split(".")[1]))) if "." in text else 0
+
+
+class _GroupHeader(QPushButton):
+    """A section's title, which is also its expand/collapse control."""
+
+    def __init__(self, title, count):
+        super().__init__()
+        self._title = title
+        self._count = count
+        self.setCheckable(True)
+        self.setCursor(QCursor(Qt.PointingHandCursor))
+        self._refresh()
+        autoscale(self, self._style)
+        self.toggled.connect(lambda *_: self._refresh())
+
+    def _refresh(self):
+        arrow = "▾" if self.isChecked() else "▸"
+        self.setText(f"  {arrow}  {self._title}    ({self._count})")
+
+    def _style(self, x):
+        x.setMinimumHeight(px(34))
+        x.setStyleSheet(f"""
+            QPushButton {{
+                background: {LIGHT}; border: 1px solid {BORDER};
+                border-radius: {px(6)}px; text-align: left;
+                font-size: {fs(14)}px; font-weight: bold; color: {TXT};
+                padding: 0 {px(8)}px;
+            }}
+            QPushButton:checked {{ background: {WHITE}; }}
+            QPushButton:hover   {{ background: #E8E8E8; }}
+        """)
+
+
+class _Group(QWidget):
+    """One collapsible section, whose contents appear on first expand."""
+
+    def __init__(self, title, note, fields, on_change):
+        super().__init__()
+        self._fields = fields
+        self._on_change = on_change
+        self._built = False
+        self._controls = {}
+
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        autoscale(self, lambda x: x.layout().setSpacing(px(4)))
+
+        self._header = _GroupHeader(title, len(fields))
+        v.addWidget(self._header)
+
+        self._body = QFrame()
+        self._body.setObjectName("groupbody")
+        autoscale(self._body, lambda x: x.setStyleSheet(
+            f"#groupbody {{ background: {WHITE}; border: 1px solid {BORDER};"
+            f" border-radius: {px(6)}px; }}"))
+        self._grid = QGridLayout(self._body)
+        autoscale(self._body, lambda x: (
+            self._grid.setContentsMargins(px(10), px(8), px(10), px(8)),
+            self._grid.setHorizontalSpacing(px(10)),
+            self._grid.setVerticalSpacing(px(6))))
+        self._body.setVisible(False)
+        v.addWidget(self._body)
+
+        self._note = note
+        self._header.toggled.connect(self._toggled)
+
+    # ── building ────────────────────────────────────────────────────────────
+
+    def _toggled(self, on):
+        if on and not self._built:
+            self._build()
+        self._body.setVisible(on)
+
+    def _build(self):
+        self._built = True
+        row = 0
+        if self._note:
+            note = lbl(self._note, sz=11, color=TXT2)
+            note.setWordWrap(True)
+            self._grid.addWidget(note, row, 0, 1, 2)
+            row += 1
+        for f in self._fields:
+            name = lbl(f.label, sz=12)
+            name.setWordWrap(True)
+            if f.tooltip:
+                name.setToolTip(f.tooltip)
+            control = self._control_for(f)
+            if f.tooltip:
+                control.setToolTip(f.tooltip)
+            self._grid.addWidget(name, row, 0)
+            self._grid.addWidget(control, row, 1, alignment=Qt.AlignRight)
+            row += 1
+        self._grid.setColumnStretch(0, 1)
+
+    def _control_for(self, f):
+        if f.kind == "bool":
+            w = toggle_switch(bool(f.default))
+            w.toggled.connect(lambda *_: self._on_change())
+            self._controls[f.key] = (w, lambda: w.isChecked(),
+                                     lambda v: w.setChecked(bool(v)))
+            return w
+
+        if f.kind == "choice":
+            w = QComboBox()
+            for value, label in f.choices:
+                w.addItem(str(label), value)
+            w.setCurrentIndex(max(0, w.findData(f.default)))
+            autoscale(w, self._style_box)
+            w.currentIndexChanged.connect(lambda *_: self._on_change())
+            self._controls[f.key] = (w, lambda: w.currentData(),
+                                     lambda v: w.setCurrentIndex(
+                                         max(0, w.findData(v))))
+            return w
+
+        if f.kind == "tuple":
+            return self._tuple_control(f)
+
+        return self._number_control(f)
+
+    def _number_control(self, f):
+        integral = f.kind == "int" and not f.percent
+        w = QSpinBox() if integral else QDoubleSpinBox()
+        # Qt formats numbers in the system locale, so on a machine set to one
+        # that uses a comma for the decimal point a 96 mm bed renders as
+        # "96,000 mm" -- which reads as ninety-six thousand. These are machine
+        # coordinates in millimetres; they get a C locale and no group
+        # separator, everywhere, regardless of where the machine is.
+        w.setLocale(_C_LOCALE)
+        if not integral:
+            w.setDecimals(_spin_decimals(f))
+
+        over = _OVERRIDES.get(f.key, {})
+        lo = over.get("minimum", f.minimum if f.minimum is not None else -_WIDE)
+        hi = over.get("maximum", f.maximum if f.maximum is not None else _WIDE)
+        if f.percent:
+            lo, hi = (lo * 100 if f.minimum is not None else 0.0,
+                      hi * 100 if f.maximum is not None else 1000.0)
+        if integral:
+            lo, hi = int(max(lo, -2_000_000_000)), int(min(hi, 2_000_000_000))
+        w.setRange(lo, hi)
+
+        step = over.get("step", f.step)
+        if step:
+            w.setSingleStep(step * (100 if f.percent else 1))
+        if f.unit and f.unit != "%":
+            w.setSuffix(f" {f.unit}")
+        elif f.percent or f.unit == "%":
+            w.setSuffix(" %")
+
+        # A None default means "let the engine decide" -- bed_height falls back
+        # to bed_width, slice_padding_mm is computed from the model. Qt has no
+        # empty state for a spin box, so the minimum doubles as it, labelled.
+        optional = f.default is None
+        if optional:
+            w.setSpecialValueText("auto")
+            w.setMinimum(0 if integral else 0.0)
+            w.setValue(w.minimum())
+        else:
+            w.setValue(schema.to_display(f, over.get("default", f.default)))
+
+        autoscale(w, self._style_box)
+        w.valueChanged.connect(lambda *_: self._on_change())
+
+        def get():
+            if optional and w.value() == w.minimum():
+                return None
+            return schema.from_display(f, w.value())
+
+        def set_(v):
+            if v is None and optional:
+                w.setValue(w.minimum())
+            elif v is not None:
+                w.setValue(schema.to_display(f, v))
+
+        self._controls[f.key] = (w, get, set_)
+        return w
+
+    def _tuple_control(self, f):
+        """Two spin boxes for the two pair-valued settings.
+
+        Both are the image-infill size, which only matters when
+        ``use_image_size`` is on, so this is deliberately the plainest thing
+        that round-trips rather than a bespoke widget.
+        """
+        host = QWidget()
+        h = QHBoxLayout(host)
+        h.setContentsMargins(0, 0, 0, 0)
+        autoscale(host, lambda x: x.layout().setSpacing(px(4)))
+        boxes = []
+        for initial in (f.default or (0, 0)):
+            b = QDoubleSpinBox()
+            b.setLocale(_C_LOCALE)
+            b.setDecimals(3)
+            b.setRange(0.0, _WIDE)
+            b.setValue(float(initial))
+            autoscale(b, self._style_box)
+            b.valueChanged.connect(lambda *_: self._on_change())
+            boxes.append(b)
+            h.addWidget(b)
+        self._controls[f.key] = (
+            host, lambda: tuple(b.value() for b in boxes),
+            lambda v: [b.setValue(float(x)) for b, x in zip(boxes, v or (0, 0))])
+        return host
+
+    def _style_box(self, x):
+        x.setMinimumHeight(px(26))
+        x.setMinimumWidth(px(104))
+        x.setStyleSheet(f"""
+            QSpinBox, QDoubleSpinBox, QComboBox {{
+                background: {WHITE}; border: 1px solid {BORDER};
+                border-radius: {px(4)}px; padding: {px(1)}px {px(4)}px;
+                font-size: {fs(12)}px; color: {TXT};
+            }}
+            QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled {{
+                background: {LIGHT}; color: {TXT3};
+            }}
+            QComboBox::drop-down {{ border: none; width: {px(16)}px; }}
+        """)
+
+    # ── values ──────────────────────────────────────────────────────────────
+
+    def values(self):
+        """Only the controls that exist. An unopened group has none, and its
+        defaults come from the schema instead -- see :meth:`SettingsForm.values`."""
+        return {k: get() for k, (_, get, _s) in self._controls.items()}
+
+    def apply(self, values):
+        """Set what this group holds. Building first if needed, because a saved
+        profile has to land even in sections the operator never opened."""
+        touched = [f.key for f in self._fields if f.key in values]
+        if touched and not self._built:
+            self._build()
+        for key in touched:
+            self._controls[key][2](values[key])
+
+    def expand(self, on=True):
+        self._header.setChecked(on)
+
+
+class SettingsForm(QScrollArea):
+    """Every group, scrollable. The whole settings half of a slicer panel."""
+
+    changed = Signal()
+
+    def __init__(self, expanded=("General", "Machine", "Layer Settings")):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setStyleSheet(f"background: {PANEL};")
+
+        host = QWidget()
+        host.setStyleSheet("background: transparent;")
+        v = QVBoxLayout(host)
+        autoscale(host, lambda x: (
+            x.layout().setContentsMargins(px(8), px(8), px(8), px(8)),
+            x.layout().setSpacing(px(6))))
+
+        self._groups = {}
+        for name, note, fields in schema.groups_with_fields():
+            g = _Group(name, note, fields, self.changed.emit)
+            self._groups[name] = g
+            v.addWidget(g)
+        v.addStretch(1)
+        self.setWidget(host)
+
+        for name in expanded:
+            if name in self._groups:
+                self._groups[name].expand(True)
+
+    def values(self):
+        """Every setting: the schema's defaults, overlaid with what the
+        operator has actually touched.
+
+        Reading only the built controls would silently drop the defaults of
+        every unopened group, which is most of them.
+        """
+        out = schema.defaults()
+        for g in self._groups.values():
+            out.update(g.values())
+        return out
+
+    def apply(self, values):
+        for g in self._groups.values():
+            g.apply(values)
+
+    def reset(self):
+        self.apply(schema.defaults())
