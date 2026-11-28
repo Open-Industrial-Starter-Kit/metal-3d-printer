@@ -24,12 +24,14 @@ import re
 from datetime import datetime
 
 from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QWidget, QFrame, QVBoxLayout, QHBoxLayout, QLabel, QProgressBar,
-    QFileDialog, QSizePolicy, QSplitter, QMessageBox,
+    QFileDialog, QSizePolicy, QSplitter, QMessageBox, QStackedWidget,
+    QButtonGroup, QPushButton, QScrollArea,
 )
 
-from slicer import job, model as model_mod, post as post_mod
+from slicer import job, model as model_mod, post as post_mod, preview as preview_mod
 
 from ui.scale import fs, px, autoscale
 from ui.theme import (BORDER, ERR_C, LIGHT, PANEL, RUN_C, TXT, TXT2, TXT3,
@@ -104,6 +106,10 @@ class _InspectTask(QThread):
 class _NoteList(QFrame):
     """The post-processor's notes, which are the reason it exists."""
 
+    #: Emitted with whether there is anything to show, so the scroll area
+    #: holding this can hide itself rather than leave an empty box.
+    shown = Signal(bool)
+
     _COLOURS = {"fail": ERR_C, "warn": WARN_C, "info": TXT2}
     _MARKS = {"fail": "✖", "warn": "⚠", "info": "•"}
 
@@ -131,7 +137,9 @@ class _NoteList(QFrame):
                       sz=11, color=self._COLOURS.get(n.severity, TXT2))
             row.setWordWrap(True)
             self._v.addWidget(row)
+        self._v.addStretch(1)
         self.setVisible(bool(notes))
+        self.shown.emit(bool(notes))
 
     def clear(self):
         self.show_notes([])
@@ -166,6 +174,10 @@ class SlicerPanel(QWidget):
         split.setChildrenCollapsible(False)
         split.addWidget(self._build_model_side())
         self._form = SettingsForm()
+        # The header reports the layer count, which is a function of a setting.
+        # Left unconnected it kept saying "120 layers at 0.05 mm" after the
+        # layer height had been changed to 0.2 -- a number that was true once.
+        self._form.changed.connect(self._refresh_model_line)
         split.addWidget(self._form)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
@@ -207,17 +219,84 @@ class SlicerPanel(QWidget):
             x.layout().setContentsMargins(0, 0, 0, 0),
             x.layout().setSpacing(px(6))))
 
-        # Imported here rather than at module scope: it brings up an offscreen
-        # GL context, and a headless test of the form should not need one.
+        # Imported here rather than at module scope: both bring up an
+        # offscreen GL context, and a headless test of the form should not
+        # need one.
         from ui.pages.mesh_canvas import MeshCanvas
+        from ui.pages.live_preview import Gcode3DCanvas
+
+        v.addWidget(self._build_view_switch())
+
+        self._views = QStackedWidget()
         self._canvas = MeshCanvas(diag=100.0)
         self._canvas.set_message("Open a model to see it")
         self._canvas.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        v.addWidget(self._canvas, 1)
+        self._views.addWidget(self._canvas)
 
+        self._paths = Gcode3DCanvas()
+        self._paths.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self._views.addWidget(self._paths)
+        v.addWidget(self._views, 1)
+
+        # Capped and scrollable. The envelope check can produce five or six
+        # paragraphs, and unbounded they pushed the view they were about off
+        # the bottom of the panel.
         self._notes = _NoteList()
-        v.addWidget(self._notes)
+        notes_box = QScrollArea()
+        notes_box.setWidgetResizable(True)
+        notes_box.setFrameShape(QFrame.NoFrame)
+        notes_box.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        notes_box.setWidget(self._notes)
+        notes_box.setVisible(False)
+        autoscale(notes_box, lambda x: x.setMaximumHeight(px(132)))
+        self._notes_box = notes_box
+        self._notes.shown.connect(notes_box.setVisible)
+        v.addWidget(notes_box)
         return side
+
+    def _build_view_switch(self):
+        """Model or toolpath. Two buttons rather than a tab bar, to match the
+        route switch above them."""
+        bar = QFrame()
+        h = QHBoxLayout(bar)
+        autoscale(bar, lambda x: (
+            x.layout().setContentsMargins(0, 0, 0, 0),
+            x.layout().setSpacing(px(6))))
+        self._view_group = QButtonGroup(self)
+        self._view_group.setExclusive(True)
+        for i, text in enumerate(("Model", "Toolpath")):
+            b = QPushButton(text)
+            b.setCheckable(True)
+            b.setChecked(i == 0)
+            b.setCursor(QCursor(Qt.PointingHandCursor))
+            autoscale(b, self._style_view_btn)
+            self._view_group.addButton(b, i)
+            h.addWidget(b)
+        self._view_group.idClicked.connect(self._show_view)
+        h.addStretch(1)
+        self._path_stats = lbl("", sz=11, color=TXT2)
+        h.addWidget(self._path_stats)
+        return bar
+
+    @staticmethod
+    def _style_view_btn(x):
+        x.setFixedHeight(px(26))
+        x.setMinimumWidth(px(78))
+        x.setStyleSheet(f"""
+            QPushButton {{
+                background: {LIGHT}; border: 1px solid {BORDER};
+                border-radius: {px(6)}px; font-size: {fs(12)}px; color: {TXT};
+            }}
+            QPushButton:checked {{
+                background: {WHITE}; border: 1.5px solid #999; font-weight: bold;
+            }}
+            QPushButton:hover {{ background: #E8E8E8; }}
+            QPushButton:disabled {{ color: {TXT3}; background: {LIGHT}; }}
+        """)
+
+    def _show_view(self, index):
+        self._views.setCurrentIndex(index)
+        self._view_group.button(index).setChecked(True)
 
     # ── footer ──────────────────────────────────────────────────────────────
 
@@ -298,11 +377,7 @@ class SlicerPanel(QWidget):
         self._result = None
         self._out_path = None
         self._model_lbl.setText(m.name)
-        lh = self._form.values().get("layer_height") or 0.05
-        self._size_lbl.setText(
-            f"{m.size.x:.1f} × {m.size.y:.1f} × {m.size.z:.1f} mm "
-            f"· {m.triangle_count:,} triangles "
-            f"· {m.layer_count(lh):,} layers at {lh:g} mm")
+        self._refresh_model_line()
 
         verts, tris = m.display_mesh()
         if verts is not None:
@@ -320,11 +395,26 @@ class SlicerPanel(QWidget):
         status, text = m.bed_fit(self._form.values().get("bed_width", 96))
         if status != "ok":
             notes.append(post_mod.Note("fail" if status == "fail" else "warn", text))
+        self._paths.set_parsed([], (0, 0, 0, 0, 0, 0))
+        self._path_stats.setText("")
+        self._show_view(0)
         self._base_notes = notes
         self._notes.show_notes(notes)
         self._status.setText("")
         self._refresh_actions()
         self._start_inspect(path)
+
+    def _refresh_model_line(self):
+        """The size line, which depends on both the model and a setting."""
+        m = self._model
+        if m is None:
+            self._size_lbl.setText("")
+            return
+        lh = self._form.values().get("layer_height") or 0.05
+        self._size_lbl.setText(
+            f"{m.size.x:.1f} × {m.size.y:.1f} × {m.size.z:.1f} mm "
+            f"· {m.triangle_count:,} triangles "
+            f"· {m.layer_count(lh):,} layers at {lh:g} mm")
 
     def _start_inspect(self, path):
         """Fetch PrusaSlicer's own report in the background."""
@@ -387,6 +477,7 @@ class SlicerPanel(QWidget):
     def _on_done(self, result):
         self._result = result
         self._notes.show_notes(result.notes)
+        self._draw_toolpath(result.text)
         if not result.ok:
             self._status.setText("Sliced, but it will not run")
         else:
@@ -406,10 +497,45 @@ class SlicerPanel(QWidget):
         self._bar.setVisible(False)
         self._refresh_actions()
 
+    def _draw_toolpath(self, text):
+        """Show what was actually produced, in bed coordinates.
+
+        Only the scan paths. The parking and recoat moves are real motion but
+        they are not the shape of the part, and a routed program puts them at
+        machine -405..0 while the scan sits at field 77..173 -- drawn together,
+        the part is a speck beside the recoater's throw.
+        """
+        if not text:
+            return
+        settings = self._form.values()
+        try:
+            segs, bounds, stats = preview_mod.scan_segments(
+                text,
+                field_mm=settings.get("galvo_field_mm",
+                                      preview_mod.retarget.DEFAULT_FIELD_MM),
+                bed_mm=settings.get("bed_width",
+                                    preview_mod.retarget.DEFAULT_BED_MM),
+                layer_height=settings.get("layer_height"))
+        except Exception as exc:                      # noqa: BLE001
+            self._path_stats.setText(f"preview failed: {exc}")
+            return
+        self._paths.set_parsed(segs, bounds)
+        note = (f"{stats.get('layers', 0):,} layers \u00b7 "
+                f"{stats.get('marks', 0):,} marks \u00b7 "
+                f"{stats.get('jumps', 0):,} jumps")
+        if stats.get("truncated"):
+            note += " \u00b7 truncated for display"
+        self._path_stats.setText(note)
+        self._show_view(1)
+
     # ── out ─────────────────────────────────────────────────────────────────
 
     def _save_as(self):
-        if not self._ready():
+        # Saving a program that will not run is allowed, after a warning.
+        # Refusing outright would be the wrong call: inspecting the G-code, or
+        # handing it to someone else, is exactly what an operator does when a
+        # check fails. Sending it to the machine is the one that is refused.
+        if not self._confirm("Save anyway", QMessageBox.Save):
             return
         target, _ = QFileDialog.getSaveFileName(
             self, "Save program", os.path.basename(self._out_path),
@@ -444,10 +570,16 @@ class SlicerPanel(QWidget):
         return list(self._result.failures)
 
     def _ready(self):
-        """Both exports refuse a program the pre-flight check says will not run.
+        """Whether this program may be sent to the machine. Never, if a check
+        says it stops rather than prints."""
+        return self._confirm(None, None)
 
-        Saving one is almost as bad as sending it: a file on disk gets uploaded
-        later by whoever finds it, long after the warning has scrolled away.
+    def _confirm(self, proceed_text, proceed_button):
+        """Report the blocking failures, and say whether to go ahead.
+
+        With ``proceed_text`` the operator is offered the choice; without it
+        the answer is no. That is the difference between saving a program that
+        will not run -- their business -- and sending it to the machine.
         """
         failures = self.blocking_failures()
         if not failures:
@@ -458,6 +590,11 @@ class SlicerPanel(QWidget):
         box.setText("The checks below say this program stops on the machine "
                     "rather than printing.")
         box.setInformativeText("\n\n".join(n.text for n in failures))
+        if proceed_text:
+            box.setStandardButtons(proceed_button | QMessageBox.Cancel)
+            box.button(proceed_button).setText(proceed_text)
+            box.setDefaultButton(QMessageBox.Cancel)
+            return box.exec() == proceed_button
         box.setStandardButtons(QMessageBox.Cancel)
         box.exec()
         return False

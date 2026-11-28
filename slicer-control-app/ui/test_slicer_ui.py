@@ -380,6 +380,26 @@ def test_the_gantry_route_writes_an_unrouted_program():
 
 
 @needs_prusa
+def test_a_program_that_will_not_run_is_refused_for_the_machine():
+    """Sending is refused; saving is the operator's business and only warns.
+    Checked through the predicate, because the report itself is a modal dialog
+    and a safety rule that needs a human to click cannot be tested."""
+    from ui.pages.cam import CamPage
+    page = CamPage()
+    page.set_mode("galvo")
+    panel = page._panels["galvo"]
+    with tempfile.TemporaryDirectory() as d:
+        panel.load_model(_box_stl(os.path.join(d, "box.stl"), 20.0, 20.0, 1.0))
+        panel._form.apply({"layer_height": 0.2, "layer_speed": 1000})
+        panel._start_slice()
+        _run_slice(panel)
+        failures = panel.blocking_failures()
+        assert failures, "CPU-B's envelope should refuse this program"
+        assert any("soft limits" in n.text for n in failures), failures
+    page.shutdown()
+
+
+@needs_prusa
 def test_send_emits_the_signal_main_window_listens_for():
     """Sending must reach main_window's upload queue, which is connected to
     gcode_exported on the page, not on the panel."""
