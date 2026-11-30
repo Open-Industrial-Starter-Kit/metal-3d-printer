@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 _LOD_MAX_SEGS = 8000       # decimation budget while orbiting (higher = crisper)
 
 from ui.theme import BG
+from ui.pages.orbit_camera import OrbitCamera, PAN_CURSOR  # noqa: F401
 from ui.scale import fs, px, bind
 from ui import icons
 from ui.tooltips import TRANSPARENT, TRANSPARENT_NO_BORDER
@@ -164,28 +165,6 @@ def _rgb(c: QColor):
 
 import re
 
-# The pan cursor. Deliberately a *native* macOS cursor shape and not
-# Qt.SizeAllCursor, which is the obvious choice and crashes the process.
-#
-# libqcocoa maps a Qt cursor shape to an NSCursor class method where one
-# exists -- closedHandCursor, openHandCursor, resizeLeftRightCursor and so on
-# are all compiled in. There is no sizeAll selector, because macOS has no such
-# system cursor, so Qt synthesises the bitmap itself and registers the image
-# with the window server. On this machine that registration segfaults inside
-# CoreGraphics:
-#
-#   mousePressEvent -> QWidget::setCursor -> -[NSCursor set] -> _reallySet
-#     -> SLSRegisterCursorWithImages -> CGContextDrawImage -> SIGSEGV
-#
-# Right-dragging any of the three 3-D views took the whole app down with it,
-# while left-dragging was fine -- the orbit branch asks for ClosedHandCursor,
-# which is native and never reaches the image path. It only fires when the real
-# pointer is over the widget, so synthetic QMouseEvents do not reproduce it.
-#
-# Both gestures therefore show a closed hand. The lost orbit/pan distinction is
-# a smaller loss than the crash, and any shape that would restore it
-# (SizeAllCursor, the diagonal resize shapes) goes down the same bitmap path.
-PAN_CURSOR = Qt.ClosedHandCursor
 
 _WORD_RE = re.compile(r"([GXYZIJFA])\s*(-?\d+\.?\d*)", re.IGNORECASE)
 
@@ -490,7 +469,7 @@ def parse_gcode(path: str, arc_segments: int = 20, progress=None,
     return segs, (lo[0], lo[1], lo[2], hi[0], hi[1], hi[2])
 
 
-class Gcode3DCanvas(QWidget):
+class Gcode3DCanvas(OrbitCamera, QWidget):
     """3-D orbit view of the toolpath (Z up, like mobile).
 
     GPU-rendered, but *offscreen*: the toolpath lives in a vertex buffer and
@@ -729,56 +708,13 @@ class Gcode3DCanvas(QWidget):
             self._pan = QPointF(0, 0)
             self.update()
 
-    def wheelEvent(self, e):
-        e.accept()
-        factor = 0.88 if e.angleDelta().y() > 0 else 1 / 0.88
-        lo = max(self._diag * 0.08, 0.5)
-        hi = self._diag * 8
-        d0 = self._dist
-        d1 = max(lo, min(hi, d0 * factor))
-        if d1 != d0:
-            # Zoom toward the cursor: keep the point under the mouse fixed.
-            # Zoom scales the view about its centre (pc); shift the pan so the
-            # cursor's world point lands back under the cursor afterwards.
-            s = d0 / d1
-            pc = QPointF(self.width() / 2, self.height() / 2)
-            cur = e.position()
-            self._pan = cur - pc - (cur - self._pan - pc) * s
-            self._dist = d1
-        self._begin_zoom()
-        self.update()
+    # Orbit, pan and zoom come from OrbitCamera. This view's behaviour was
+    # the reference the other two now match; _on_pan below is why the split
+    # between the hooks exists.
 
-    def mousePressEvent(self, e):
-        e.accept()
-        self._last = e.position()
-        if e.button() == Qt.LeftButton and not (e.modifiers() & Qt.ShiftModifier):
-            self._mode = "orbit"
-            self.setCursor(QCursor(Qt.ClosedHandCursor))
-        elif e.button() in (Qt.RightButton, Qt.MiddleButton, Qt.LeftButton):
-            self._mode = "pan"
-            self.setCursor(QCursor(PAN_CURSOR))
-
-    def mouseMoveEvent(self, e):
-        e.accept()
-        if self._mode is None:
-            return
-        d = e.position() - self._last
-        self._last = e.position()
-        if self._mode == "orbit":
-            self._yaw -= d.x() * 0.008
-            self._pitch = max(-1.55, min(1.55, self._pitch + d.y() * 0.008))
-            self._begin_lod()          # orbit changes the projection → LOD
-        else:
-            # Panning is a pure 2-D shift: the cached projection is reused and
-            # translated, so it stays full quality (no LOD, no re-projection).
-            self._pan += d
-        self.update()
-
-    def mouseReleaseEvent(self, e):
-        e.accept()
-        self._mode = None
-        self.setCursor(QCursor(Qt.OpenHandCursor))
-        self._end_lod()
+    def _on_pan(self):
+        """Panning is a pure 2-D shift: the cached projection is reused and
+        translated, so it stays full quality (no LOD, no re-projection)."""
 
     # ── GPU path ─────────────────────────────────────────────────────────────
 

@@ -675,7 +675,35 @@ _NATIVE_CURSOR_SHAPES = {
     "BusyCursor",           # busyButClickableCursor
 }
 
-_CANVAS_MODULES = ("mesh_canvas", "live_preview", "ply_viewer")
+_CANVAS_MODULES = ("mesh_canvas", "live_preview", "ply_viewer", "orbit_camera")
+
+
+@check
+def the_three_3d_views_share_one_camera():
+    """Orbit, pan and zoom must come from OrbitCamera in every 3-D view.
+
+    They did not, and nothing chose that: the slicer's model view zoomed about
+    the widget centre while the preview tab zoomed toward the cursor, orbited a
+    quarter faster, and could not pan with the middle button or shift held --
+    three copies of forty lines, drifting. Checked by identity rather than by
+    behaviour, because a view that redefines a handler is exactly how the drift
+    starts again.
+    """
+    from ui.pages.orbit_camera import OrbitCamera
+    from ui.pages.mesh_canvas import MeshCanvas
+    from ui.pages.live_preview import Gcode3DCanvas
+    from ui.pages.ply_viewer import PlyCanvas
+
+    for cls in (MeshCanvas, Gcode3DCanvas, PlyCanvas):
+        assert issubclass(cls, OrbitCamera), f"{cls.__name__} is not an OrbitCamera"
+        for name in ("wheelEvent", "mousePressEvent",
+                     "mouseMoveEvent", "mouseReleaseEvent"):
+            assert getattr(cls, name) is getattr(OrbitCamera, name), (
+                f"{cls.__name__} overrides {name}, so its mouse behaviour can "
+                f"drift from the other views")
+        for tunable in ("ORBIT_RATE", "PITCH_LIMIT", "ZOOM_STEP"):
+            assert getattr(cls, tunable) == getattr(OrbitCamera, tunable), (
+                f"{cls.__name__} changes {tunable}")
 
 
 @check

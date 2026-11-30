@@ -43,14 +43,10 @@ from PySide6.QtOpenGL import (
 )
 from PySide6.QtWidgets import QWidget
 
+from ui.pages.orbit_camera import OrbitCamera, PAN_CURSOR  # noqa: F401
 from ui.scale import px
 
 
-# Native macOS cursor shape on purpose: Qt.SizeAllCursor has no NSCursor
-# equivalent, so Qt registers a synthesised bitmap with the window server and
-# that call segfaults in CoreGraphics, killing the app on right-drag. The long
-# version is in ui/pages/live_preview.py next to PAN_CURSOR.
-PAN_CURSOR = Qt.ClosedHandCursor
 
 _BG_C = QColor("#0B0B0B")           # matches the point view
 _FOV_DEG = 50.0                     # matches the point view
@@ -103,7 +99,7 @@ void main() {
 """
 
 
-class MeshCanvas(QWidget):
+class MeshCanvas(OrbitCamera, QWidget):
     """Orbit view of a reconstructed surface (Z up), GPU rendered offscreen."""
 
     def __init__(self, diag: float):
@@ -238,36 +234,11 @@ class MeshCanvas(QWidget):
         self._pan = QPointF(pan)
         self.update()
 
-    def wheelEvent(self, e):
-        step = 0.0015 * e.angleDelta().y()
-        self._dist = max(self._min_dist, min(self._max_dist,
-                                             self._dist * math.exp(-step)))
-        self.update()
-
-    def mousePressEvent(self, e):
-        self._last = e.position()
-        if e.button() == Qt.LeftButton:
-            self._mode = "orbit"
-            self.setCursor(QCursor(Qt.ClosedHandCursor))
-        elif e.button() == Qt.RightButton:
-            self._mode = "pan"
-            self.setCursor(QCursor(PAN_CURSOR))
-
-    def mouseMoveEvent(self, e):
-        if self._mode is None:
-            return
-        d = e.position() - self._last
-        self._last = e.position()
-        if self._mode == "orbit":
-            self._yaw -= d.x() * 0.01
-            self._pitch = max(-1.5, min(1.5, self._pitch + d.y() * 0.01))
-        else:
-            self._pan += d
-        self.update()
-
-    def mouseReleaseEvent(self, _e):
-        self._mode = None
-        self.setCursor(QCursor(Qt.OpenHandCursor))
+    # Orbit, pan and zoom come from OrbitCamera, so this view behaves exactly
+    # like the toolpath preview. It used to have its own copy, which had
+    # drifted: it zoomed about the centre of the widget instead of toward the
+    # cursor, orbited a quarter faster, and could not pan with the middle
+    # button or with shift held.
 
     # ── painting ─────────────────────────────────────────────────────────────
 

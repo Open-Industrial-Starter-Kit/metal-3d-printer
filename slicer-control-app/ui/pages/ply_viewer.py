@@ -41,15 +41,11 @@ from PySide6.QtWidgets import (
 _LOD_MAX_POINTS = 20_000
 
 from ui.theme import WHITE, TXT
+from ui.pages.orbit_camera import OrbitCamera, PAN_CURSOR  # noqa: F401
 from ui.scale import fs, px, bind
 from ui import icons
 
 
-# Native macOS cursor shape on purpose: Qt.SizeAllCursor has no NSCursor
-# equivalent, so Qt registers a synthesised bitmap with the window server and
-# that call segfaults in CoreGraphics, killing the app on right-drag. The long
-# version is in ui/pages/live_preview.py next to PAN_CURSOR.
-PAN_CURSOR = Qt.ClosedHandCursor
 
 _BG_C     = QColor("#0B0B0B")          # mobile: renderer.setClearColor(0x0b0b0b)
 _POINT_C  = QColor("#E5C158")          # mobile: PointCloudMaterial color 0xe5c158
@@ -138,7 +134,7 @@ def recon_available() -> bool:
     return _HAVE_RECON
 
 
-class PlyCanvas(QWidget):
+class PlyCanvas(OrbitCamera, QWidget):
     """Software-rendered orbit view of a centered point cloud (Z up)."""
 
     def __init__(self, points, diag: float):
@@ -194,43 +190,15 @@ class PlyCanvas(QWidget):
         self._pan = QPointF(0, 0)
         self.update()
 
-    def wheelEvent(self, e):
-        e.accept()
-        factor = 0.88 if e.angleDelta().y() > 0 else 1 / 0.88
-        self._dist = max(self._min_dist, min(self._max_dist, self._dist * factor))
+    # Orbit, pan and zoom come from OrbitCamera, so this matches the toolpath
+    # preview. Its own copy zoomed about the widget centre rather than toward
+    # the cursor.
+
+    def _begin_zoom(self):
         self._begin_lod()
-        self.update()
 
-    def mousePressEvent(self, e):
-        e.accept()
-        self._last = e.position()
-        # Left mouse → orbit; right mouse (or shift+left) → pan
-        if e.button() == Qt.LeftButton and not (e.modifiers() & Qt.ShiftModifier):
-            self._mode = "orbit"
-            self.setCursor(QCursor(Qt.ClosedHandCursor))
-        elif e.button() in (Qt.RightButton, Qt.MiddleButton, Qt.LeftButton):
-            self._mode = "pan"
-            self.setCursor(QCursor(PAN_CURSOR))
-
-    def mouseMoveEvent(self, e):
-        e.accept()
-        if self._mode is None:
-            return
-        d = e.position() - self._last
-        self._last = e.position()
-        if self._mode == "orbit":
-            self._yaw -= d.x() * 0.008
-            self._pitch = max(-1.55, min(1.55, self._pitch + d.y() * 0.008))
-        else:
-            self._pan += d
+    def _on_pan(self):
         self._begin_lod()
-        self.update()
-
-    def mouseReleaseEvent(self, e):
-        e.accept()
-        self._mode = None
-        self.setCursor(QCursor(Qt.OpenHandCursor))
-        self._end_lod()
 
     # ── painting ─────────────────────────────────────────────────────────────
 
