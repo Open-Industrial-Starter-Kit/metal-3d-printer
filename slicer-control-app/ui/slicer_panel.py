@@ -23,7 +23,7 @@ import os
 import re
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QStandardPaths, QThread, Signal
+from PySide6.QtCore import Qt, QStandardPaths, QThread, QTimer, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QWidget, QFrame, QVBoxLayout, QHBoxLayout, QLabel, QProgressBar,
@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 from slicer import (job, model as model_mod, post as post_mod,
                     preview as preview_mod, profiles as profiles_mod)
 
+from ui.layer_range import LayerRange
 from ui.scale import fs, px, autoscale
 from ui.theme import (BORDER, ERR_C, LIGHT, PANEL, RUN_C, TXT, TXT2, TXT3,
                       WARN_C, WHITE)
@@ -173,6 +174,10 @@ class SlicerPanel(QWidget):
         self._inspect = None
         self._result = None
         self._out_path = None
+        self._all_segs = []
+        self._all_bounds = (0, 0, 0, 0, 0, 0)
+        self._all_stats = {}
+        self._layer_step = None
 
         root = QVBoxLayout(self)
         autoscale(self, lambda x: (
@@ -468,7 +473,30 @@ class SlicerPanel(QWidget):
         self._paths = Gcode3DCanvas()
         self._paths.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self._views.addWidget(self._paths)
-        v.addWidget(self._views, 1)
+
+        # The layer range sits beside the view rather than under it, because it
+        # is read against the part: its top is the top of the build.
+        self._layers = LayerRange()
+        self._layers.hide()
+        self._layers.changed.connect(self._layers_changed)
+
+        # Scrubbing re-packs the vertex buffer, which for a tall job is a few
+        # hundred thousand segments. Doing that on every drag step is what
+        # makes a slider feel like treacle, so the redraw is coalesced: the
+        # numbers move with the hand, the geometry catches up a frame later.
+        self._layer_timer = QTimer(self)
+        self._layer_timer.setSingleShot(True)
+        self._layer_timer.setInterval(40)
+        self._layer_timer.timeout.connect(self._redraw_layers)
+
+        view_row = QFrame()
+        row = QHBoxLayout(view_row)
+        autoscale(view_row, lambda x: (
+            x.layout().setContentsMargins(0, 0, 0, 0),
+            x.layout().setSpacing(px(2))))
+        row.addWidget(self._views, 1)
+        row.addWidget(self._layers)
+        v.addWidget(view_row, 1)
 
         # Capped and scrollable. The envelope check can produce five or six
         # paragraphs, and unbounded they pushed the view they were about off
@@ -530,6 +558,7 @@ class SlicerPanel(QWidget):
     def _show_view(self, index):
         self._views.setCurrentIndex(index)
         self._view_group.button(index).setChecked(True)
+        self._layers.setVisible(index == 1 and self._layers.span() > 0)
 
     # ── footer ──────────────────────────────────────────────────────────────
 
@@ -629,6 +658,10 @@ class SlicerPanel(QWidget):
         if status != "ok":
             notes.append(post_mod.Note("fail" if status == "fail" else "warn", text))
         self._paths.set_parsed([], (0, 0, 0, 0, 0, 0))
+        self._all_segs = []
+        self._all_stats = {}
+        self._layers.set_layer_count(1)
+        self._layers.hide()
         self._path_stats.setText("")
         self._show_view(0)
         self._base_notes = notes
@@ -752,14 +785,63 @@ class SlicerPanel(QWidget):
         except Exception as exc:                      # noqa: BLE001
             self._path_stats.setText(f"preview failed: {exc}")
             return
+        # Kept whole so the slider can re-cut it without re-parsing, and so
+        # the camera keeps framing the entire job rather than whatever slice
+        # happens to be on screen.
+        self._all_segs = segs
+        self._all_bounds = bounds
+        self._all_stats = stats
+        self._layer_step = float(settings.get("layer_height") or 0.0) or None
+
+        count = max(1, int(stats.get("layers", 0) or 1))
+        self._layers.set_layer_count(count)
+
         self._paths.set_parsed(segs, bounds)
-        note = (f"{stats.get('layers', 0):,} layers \u00b7 "
+        self._update_path_stats()
+        self._show_view(1)
+
+    # ── the layer range ─────────────────────────────────────────────────────
+
+    def _layer_of(self, seg):
+        """Which layer a segment belongs to, counting from 1.
+
+        scan_segments puts each segment at ``z = layer * layer_height``, so the
+        index comes back out by division. Without a layer height -- a program
+        sliced before one was set -- every segment lands on layer 1, which is
+        the honest answer for a view that cannot tell them apart.
+        """
+        if not self._layer_step:
+            return 1
+        return int(round(seg[2] / self._layer_step)) + 1
+
+    def _layers_changed(self, _lo, _hi):
+        self._update_path_stats()
+        self._layer_timer.start()
+
+    def _redraw_layers(self):
+        if not self._all_segs:
+            return
+        lo, hi = self._layers.values()
+        if (lo, hi) == (1, self._layers.span() + 1):
+            shown = self._all_segs
+        else:
+            shown = [s for s in self._all_segs if lo <= self._layer_of(s) <= hi]
+        # The whole job's bounds, not the slice's: the part must not resize
+        # under the hand that is scrubbing.
+        self._paths.set_parsed(shown, self._all_bounds, keep_view=True)
+
+    def _update_path_stats(self):
+        stats = getattr(self, "_all_stats", None) or {}
+        total = stats.get("layers", 0)
+        note = (f"{total:,} layers \u00b7 "
                 f"{stats.get('marks', 0):,} marks \u00b7 "
                 f"{stats.get('jumps', 0):,} jumps")
+        lo, hi = self._layers.values()
+        if total and (lo, hi) != (1, total):
+            note += f" \u00b7 showing {lo:,}\u2013{hi:,}"
         if stats.get("truncated"):
             note += " \u00b7 truncated for display"
         self._path_stats.setText(note)
-        self._show_view(1)
 
     # ── out ─────────────────────────────────────────────────────────────────
 

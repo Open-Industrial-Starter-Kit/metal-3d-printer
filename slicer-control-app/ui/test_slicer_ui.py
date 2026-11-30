@@ -604,6 +604,49 @@ def test_send_emits_the_signal_main_window_listens_for():
     page.shutdown()
 
 
+@needs_prusa
+def test_the_layer_range_cuts_the_toolpath_without_reslicing():
+    """The slider re-cuts the parsed job. Three things have to hold: the range
+    starts covering everything (anything less looks like missing geometry), a
+    narrowed range draws only those layers, and the camera does not reframe --
+    the part must not resize under the hand that is scrubbing."""
+    from ui.pages.cam import CamPage
+    page = CamPage()
+    page.set_mode("galvo")
+    panel = page._panels["galvo"]
+    with tempfile.TemporaryDirectory() as d:
+        panel.load_model(_box_stl(os.path.join(d, "box.stl"), 20.0, 20.0, 1.0))
+        panel._form.apply({"layer_height": 0.2, "layer_speed": 1000})
+        panel._start_slice()
+        _run_slice(panel)
+
+        total = panel._all_stats.get("layers", 0)
+        assert total > 2, f"need a few layers to test a range, got {total}"
+        assert panel._layers.values() == (1, total), panel._layers.values()
+        assert len(panel._paths._segs) == len(panel._all_segs)
+
+        before = (panel._paths._center, panel._paths._diag)
+
+        lo, hi = 2, max(2, total - 1)
+        panel._layers.set_values(lo, hi)
+        panel._redraw_layers()
+
+        shown = panel._paths._segs
+        assert shown, "a valid range drew nothing"
+        assert len(shown) < len(panel._all_segs), "the range cut nothing"
+        got = {panel._layer_of(s) for s in shown}
+        assert min(got) >= lo and max(got) <= hi, sorted(got)[:5]
+
+        assert (panel._paths._center, panel._paths._diag) == before, \
+            "scrubbing reframed the camera"
+
+        # And back to everything, which must restore the original set exactly.
+        panel._layers.set_values(1, total)
+        panel._redraw_layers()
+        assert len(panel._paths._segs) == len(panel._all_segs)
+    page.shutdown()
+
+
 # ── cursor shapes ────────────────────────────────────────────────────────────
 #
 # Qt cursor shapes that macOS provides as a real NSCursor. libqcocoa calls an

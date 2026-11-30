@@ -631,12 +631,19 @@ class Gcode3DCanvas(QWidget):
         """
         self._path_data, self._path_verts = pack_path(self._segs)
 
-    def set_parsed(self, segs, bounds, packed=None) -> None:
+    def set_parsed(self, segs, bounds, packed=None, keep_view=False) -> None:
         """Show an already-parsed toolpath.
 
         *packed* is what :func:`pack_path` returned, when a worker has already
         done it; None means pack here. Everything after this point is cheap —
         bounds arithmetic and a camera reset — so it is fine on the GUI thread.
+
+        *keep_view* leaves the camera where the operator put it. That is for
+        replacing the geometry with a *different view of the same job* — the
+        layer-range slider re-sends a subset on every drag step — where
+        reframing on each change would make the part jump around under the
+        hand that is scrubbing. Pass the whole job's bounds along with the
+        subset, so the scale stays put too.
         """
         self._segs = segs or []
         b = bounds if segs else (0, 0, 0, 0, 0, 0)
@@ -644,7 +651,7 @@ class Gcode3DCanvas(QWidget):
             self._build_path_data()
         else:
             self._path_data, self._path_verts = packed
-        self._finish_load(b)
+        self._finish_load(b, keep_view=keep_view)
 
     def load(self, path: str | None) -> None:
         """Read *path* on the calling thread. Kept for callers that have no
@@ -657,7 +664,7 @@ class Gcode3DCanvas(QWidget):
         self._build_path_data()
         self._finish_load(b)
 
-    def _finish_load(self, b) -> None:
+    def _finish_load(self, b, keep_view=False) -> None:
         self._lod_segs = None      # rebuilt lazily on next interaction
         self._proj_cache = None    # projected lines are for the old toolpath
         if self._segs:
@@ -669,7 +676,10 @@ class Gcode3DCanvas(QWidget):
             self._center = (0.0, 0.0, 0.0)
             self._diag = 1.0
         self._progress_line = -1
-        self.reset_view()
+        if keep_view:
+            self.update()
+        else:
+            self.reset_view()
 
     @property
     def has_data(self) -> bool:
