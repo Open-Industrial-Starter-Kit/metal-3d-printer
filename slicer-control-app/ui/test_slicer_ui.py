@@ -679,6 +679,55 @@ _CANVAS_MODULES = ("mesh_canvas", "live_preview", "ply_viewer", "orbit_camera")
 
 
 @check
+def the_fiber_button_is_dead_for_the_whole_power_sequence():
+    """Not a slicer check, but it belongs with the other wiring checks here:
+    the gate existed and nothing triggered it, so the button stayed live
+    through a six-second sequence and a second press was refused as "busy".
+
+    Both halves matter. laser_sequence covers the steps CPU-C reports, and the
+    optimistic flag covers the gap before it reports anything -- a click sends
+    the command and CPU-C has no step to report until its loop picks it up.
+    """
+    from PySide6.QtCore import QObject, Signal
+    from ui.pages.controls import ControlsPage
+
+    class _Conn(QObject):
+        machine_status_changed = Signal(object); position_changed = Signal(object)
+        serial_state_changed = Signal(object); link_changed = Signal(object)
+        opened_file_changed = Signal(object); galvo_power_changed = Signal(object)
+        galvo_position_changed = Signal(float, float)
+        laser_power_changed = Signal(object, int)
+        machine_flags_changed = Signal(dict); feed_rate_changed = Signal(object)
+        galvo_power = None; galvo_position = (0.0, 0.0)
+        laser_power = False; laser_sequence = 0
+        is_serial_connected = True; is_offline_link = False
+        def __init__(self): super().__init__(); self.sent = []
+        def flags(self): return {}
+        def set_laser_power(self, on): self.sent.append(on)
+        def __getattr__(self, _n): return lambda *a, **k: None
+
+    page, conn = ControlsPage(), _Conn()
+    page.wire(conn)
+    b = page._bottom_btns["fiber"]
+
+    assert b.isEnabled(), "idle and connected, the button should be live"
+
+    page._on_fiber()
+    assert conn.sent == [True], conn.sent
+    assert not b.isEnabled(), "still live between the click and the first step"
+
+    for step in (1, 2, 3):
+        conn.laser_sequence, conn.laser_power = step, None
+        conn.laser_power_changed.emit(None, step)
+        assert not b.isEnabled(), f"live during step {step}"
+
+    conn.laser_sequence, conn.laser_power = 0, True
+    conn.laser_power_changed.emit(True, 0)
+    assert b.isEnabled(), "still dead after the sequence finished"
+    assert conn.sent == [True], f"one press sent {len(conn.sent)} commands"
+
+
+@check
 def the_three_3d_views_share_one_camera():
     """Orbit, pan and zoom must come from OrbitCamera in every 3-D view.
 

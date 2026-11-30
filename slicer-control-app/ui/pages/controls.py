@@ -1186,10 +1186,31 @@ class ControlsPage(QWidget):
         if conn is None:
             return
         conn.set_laser_power(conn.laser_power is False)
+
+        # Disable now, not when the first status comes back. CPU-C does not
+        # report a step until it has one, so between the click and that reply
+        # laser_sequence is still 0 and the gate below would leave the button
+        # live -- long enough to press again and be refused as "busy". Cleared
+        # by the next status, whatever it says, so a refused command re-enables
+        # it too.
+        self._fiber_pending = True
+        # ...unless no status ever arrives. A latched-off button would be worse
+        # than a brief extra press, so it un-sticks itself.
+        QTimer.singleShot(3000, self._clear_fiber_pending)
         self._sync_fiber_btn()
+        self._sync_gates()
+
+    def _clear_fiber_pending(self) -> None:
+        if getattr(self, "_fiber_pending", False):
+            self._fiber_pending = False
+            self._sync_gates()
 
     def _on_laser_power(self, _powered, _step) -> None:
+        # The status is authoritative now, so the optimistic flag has done its
+        # job whether the sequence started or was refused.
+        self._fiber_pending = False
         self._sync_fiber_btn()
+        self._sync_gates()
 
     def _sync_fiber_btn(self) -> None:
         b = self._bottom_btns.get("fiber")
@@ -1273,9 +1294,12 @@ class ControlsPage(QWidget):
         # not move the gantry, so a running job is no reason to refuse it.
         b["galvo"].setEnabled(connected)
         # Disabled while a sequence steps, so the second press that CPU-C would
-        # refuse as "busy" cannot be made in the first place.
-        b["fiber"].setEnabled(connected and not self._conn.laser_sequence
-                              if self._conn else False)
+        # refuse as "busy" cannot be made in the first place -- and from the
+        # click itself, since the first step is not reported instantly.
+        b["fiber"].setEnabled(
+            bool(self._conn) and connected
+            and not self._conn.laser_sequence
+            and not getattr(self, "_fiber_pending", False))
 
         # Toolbar actions.
         a = self._action_btns
