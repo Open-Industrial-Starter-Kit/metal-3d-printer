@@ -159,6 +159,12 @@ def generate_init_block(slicing_data):
     # files do not send them.  Adding them caused the job to stall on firmware
     # that does not respond 'ok' to modal-state commands it already owns.
     if slicing_data.get("visicut_style", False):
+        # Same split as the routine: the galvo route never commands X or Y, so
+        # it gets no bed reference either. Its work origin would be set and
+        # then never used, and the move to reach it is the long one this
+        # route exists to avoid.
+        if not slicing_data.get("stage_moves_xy", True):
+            return ""
         return (
             f"G1 F{parking_feed}\n"
             f"G53 X{bed_x} Y{bed_y}\n"
@@ -247,8 +253,36 @@ def generate_routine_block(slicing_data, next_z):
         )
 
     if slicing_data.get("visicut_style", False):
+        # Two routines, one per route. The gantry one parks X/Y clear of the
+        # blade and returns to the bed reference, because on that route the
+        # optics ride the gantry and have to be somewhere definite. The galvo
+        # route scans with mirrors over a fixed field: the gantry contributes
+        # nothing to a layer, so moving it is motion for its own sake --
+        # 530 mm of it per layer, 140 m over a 263-layer cube, all of it
+        # between the blade finishing and the mirrors starting.
+        if not slicing_data.get("stage_moves_xy", True):
+            return (
+                "\n"
+                ";GALVO ROUTINE - reservoir, build piston and recoater only.\n"
+                ";X and Y are never commanded: the mirrors do the scanning.\n"
+                ";reset reserve and z axis before anything\n"
+                "G92 A0 \n"
+                "G92 Z0\n"
+                "\n"
+                ";move z and reserve where they are visible for the test\n"
+                f"G1 A{powder_feed} F{powder_feed_rate} \n"
+                f"G1 Z{z_str} F{powder_feed_rate}\n"
+                "\n"
+                ";speed for the recoater motion\n"
+                f"G1 F{recoater_feed}\n"
+                f"{recoater_return_block}"
+                "\n"
+            )
+
         return (
             "\n"
+            ";GANTRY ROUTINE - parks X/Y clear of the blade, then returns to\n"
+            ";the bed reference and re-zeroes the work origin there.\n"
             ";reset reserve and z axis before anything\n"
             "G92 A0 \n"
             "G92 Z0\n"

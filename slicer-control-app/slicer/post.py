@@ -303,6 +303,9 @@ class Post:
     description = ""
     #: Appended to an exported filename, before the extension.
     suffix = ""
+    #: Whether this route's stage blocks may command X and Y. Chooses which
+    #: recoat routine the engine emits; see generate_routine_block.
+    stage_moves_xy = True
 
     def process(self, gcode, settings=None, envelope=None):
         raise NotImplementedError
@@ -353,6 +356,9 @@ class GalvoPost(Post):
                    "the machine is built to do. The part must fit the galvo "
                    "field.")
     suffix = "galvo"
+    # The gantry holds still, so its routine moves only the reservoir, the
+    # build piston and the recoater.
+    stage_moves_xy = False
 
     def process(self, gcode, settings=None, envelope=None):
         settings = settings or {}

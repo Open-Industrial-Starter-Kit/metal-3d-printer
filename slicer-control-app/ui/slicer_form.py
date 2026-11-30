@@ -390,12 +390,21 @@ class SettingsForm(QScrollArea):
     #: How many settings are currently on screen, for the header.
     visible_count_changed = Signal(int)
 
-    def __init__(self, expanded=()):
+    def __init__(self, expanded=(), fixed=None):
         """``expanded`` names sections to open at startup. Empty by default:
         every section starts collapsed, so the page opens as a list of headings
         with their counts rather than a wall of controls. A search still reaches
-        into collapsed sections and opens the ones that match."""
+        into collapsed sections and opens the ones that match.
+
+        ``fixed`` is settings the route decides rather than the operator, such
+        as whether its stage blocks may command X and Y. They are merged into
+        :meth:`values` last, so they reach the engine and the relevance
+        predicates by the same path everything else does -- which is what lets
+        a setting be hidden *because of the route* without a second mechanism
+        for it. Nothing renders them, and no control can contradict them.
+        """
         super().__init__()
+        self._fixed = dict(fixed or {})
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -475,6 +484,7 @@ class SettingsForm(QScrollArea):
         out = form_defaults()
         for g in self._groups.values():
             out.update(g.values())
+        out.update(self._fixed)
         return out
 
     def apply(self, values):

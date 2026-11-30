@@ -26,7 +26,7 @@ engine reads 230 distinct keys. Every one is accounted for here:
 | ``SLICER_DEFAULTS`` | 200 | Exposure, hatching, contours, skins, zones. |
 | ``MACHINE_DEFAULTS`` | 16 | Bed, parking, powder, recoater. Physical. |
 | ``RASTER_DEFAULTS`` | 4 | Mask resolution, which trades detail for time. |
-| ``RUNTIME_KEYS`` | 9 | Paths, model size, and values the engine sets itself. |
+| ``RUNTIME_KEYS`` | 10 | Paths, model size, the route's mode flags, and values the engine sets itself. |
 | ``infill_image_*`` | 1 | ``flat_surface_skin_max_run_layers``, derived. |
 
 The values come from OLOS's own UI defaults
@@ -81,6 +81,14 @@ RUNTIME_KEYS = (
     "model_size",
     "layer_index_offset",
     "visicut_style",
+    # Which recoat routine the engine emits. True parks X/Y clear of the blade
+    # and returns to the bed reference; False moves only the reservoir, the
+    # build piston and the recoater. The ROUTE decides it -- GalvoPost declares
+    # False, because its gantry contributes nothing to a layer -- so it is set
+    # by the run like visicut_style above, not offered as a control. The engine
+    # defaults it to True, so a caller that knows nothing of routes still gets
+    # the gantry routine.
+    "stage_moves_xy",
     "work_origin_x",
     "work_origin_y",
     "print_height_limit",

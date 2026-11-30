@@ -95,6 +95,35 @@ Two lines needed care, and both would have failed silently rather than loudly:
   routine those set the parking and recoater-throw speeds. Drop them and the
   recoater throws at the powder reservoir's `F50` — sixty times too slow.
 
+### Two recoat routines, one per route
+
+`generate_routine_block()` emits a different routine depending on
+`stage_moves_xy`, which the route sets (`Post.stage_moves_xy`; `GalvoPost`
+declares `False`). It is a runtime key, not a control — which routine to emit
+follows from the route, so there is nothing for an operator to pick, and the
+four gantry-only settings (`parking_x`, `parking_y`, `bed_offset_x`,
+`bed_offset_y`, `parking_feed`) hide themselves on the galvo route through the
+same value.
+
+| | gantry | galvo |
+| --- | --- | --- |
+| lines | 13 | 7 |
+| parks `X`/`Y` clear of the blade | yes | — |
+| returns to the bed reference, `G92 X0 Y0` | yes | — |
+| init block | bed reference + `G92` | *empty* |
+| reservoir `A`, piston `Z`, blade `B` | yes | yes |
+
+The gantry route carries the optics on the gantry, so it has to be somewhere
+definite before and after each sweep. The galvo route scans with mirrors over a
+fixed field: the gantry contributes nothing to a layer, and moving it is
+530 mm per layer — 140 m over a 263-layer cube — spent entirely in the gap
+between the blade stopping and the mirrors starting.
+
+A side effect worth knowing: with no `X` or `Y` in a galvo program, grblHAL's
+inherited Piccola travel limits on those axes (`$130`/`$131` = 150/150) can no
+longer refuse it. `$134` = 200 against a B stroke of 350.5 mm still can, once
+homing is configured and `$20=1` starts being enforced.
+
 **Coordinates are offset, never scaled.** OLOS scan paths run in bed
 coordinates on a 96 mm circular bed. The galvo field here is 250 × 250 mm
 (`X_MAX_POS_MM`, firmware/CPU-C/galvo_test_with_relays.cpp), so the bed fits

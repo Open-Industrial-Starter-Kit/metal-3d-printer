@@ -39,6 +39,14 @@ def engine_keys():
     return found
 
 
+def engine_source():
+    """The vendored engine's source, concatenated. For asserting *how* a key is
+    read, not merely that it is."""
+    base = Path(__file__).resolve().parent / "olos"
+    return "\n".join((base / n).read_text()
+                      for n in ("prusa_slicer.py", "slicers_shared_methods.py"))
+
+
 CHECKS = []
 
 
@@ -262,6 +270,25 @@ def test_a_built_slicing_data_passes_the_engines_own_lookups():
     #   flat_surface_skin_max_run_layers = flat_surface_skin_layers + 2
     ENGINE_SETS = {"visicut_style", "work_origin_x", "work_origin_y",
                    "layer_index_offset", "flat_surface_skin_max_run_layers"}
+
+    # Supplied by the ROUTE, not by this table and not by the engine: the
+    # slicer panel passes it down as a fixed value (SettingsForm(fixed=...))
+    # because which recoat routine to emit is a property of the route, not a
+    # setting an operator picks. It is excluded on a stricter condition than
+    # the set above -- the engine must read it with a default, so that a
+    # caller which knows nothing of routes still slices rather than raising.
+    ROUTE_SUPPLIES = {"stage_moves_xy"}
+    engine_src = engine_source()
+    for key in ROUTE_SUPPLIES:
+        reads = re.findall(
+            r'slicing_data\s*\.\s*get\s*\(\s*[\'"]' + key + r'[\'"]\s*,',
+            engine_src)
+        bare = re.findall(
+            r'slicing_data\s*\[\s*[\'"]' + key + r'[\'"]\s*\]', engine_src)
+        assert reads and not bare, (
+            f"{key} is route-supplied, so every engine read of it must carry a "
+            f"default -- otherwise a caller that omits it raises")
+    ENGINE_SETS |= ROUTE_SUPPLIES
     for key in engine_keys() - ENGINE_SETS:
         assert key in data, f"the engine reads {key}, the built dict lacks it"
 
