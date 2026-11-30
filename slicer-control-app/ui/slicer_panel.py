@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QWidget, QFrame, QVBoxLayout, QHBoxLayout, QLabel, QProgressBar,
     QFileDialog, QSizePolicy, QSplitter, QMessageBox, QStackedWidget,
     QButtonGroup, QPushButton, QScrollArea, QComboBox, QInputDialog,
+    QLineEdit,
 )
 
 from slicer import (job, model as model_mod, post as post_mod,
@@ -188,7 +189,16 @@ class SlicerPanel(QWidget):
         # Left unconnected it kept saying "120 layers at 0.05 mm" after the
         # layer height had been changed to 0.2 -- a number that was true once.
         self._form.changed.connect(self._refresh_model_line)
-        split.addWidget(self._form)
+        self._form.visible_count_changed.connect(self._on_visible_count)
+
+        right = QFrame()
+        rv = QVBoxLayout(right)
+        autoscale(right, lambda x: (
+            x.layout().setContentsMargins(0, 0, 0, 0),
+            x.layout().setSpacing(px(4))))
+        rv.addWidget(self._build_settings_bar())
+        rv.addWidget(self._form, 1)
+        split.addWidget(right)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
         root.addWidget(split, 1)
@@ -396,6 +406,43 @@ class SlicerPanel(QWidget):
         self._refresh_model_line()
         self._refresh_profiles()
         self._profile_note.setText("Settings reset to defaults.")
+
+    def _build_settings_bar(self):
+        """Search and a count, above the settings.
+
+        The count is there because the number of settings on screen changes
+        with the settings themselves -- 68 at the defaults, 35 in solid mode --
+        and without it that looks like the form losing things.
+        """
+        bar = QFrame()
+        h = QHBoxLayout(bar)
+        autoscale(bar, lambda x: (
+            x.layout().setContentsMargins(0, 0, 0, 0),
+            x.layout().setSpacing(px(6))))
+
+        self._search = QLineEdit()
+        self._search.setPlaceholderText("Search settings\u2026")
+        self._search.setClearButtonEnabled(True)
+        autoscale(self._search, lambda x: (
+            x.setMinimumHeight(px(26)),
+            x.setStyleSheet(
+                f"QLineEdit {{ background: {WHITE}; border: 1px solid {BORDER};"
+                f" border-radius: {px(6)}px; padding: {px(2)}px {px(8)}px;"
+                f" font-size: {fs(12)}px; }}")))
+        self._search.textChanged.connect(self._form.set_filter)
+        h.addWidget(self._search, 1)
+
+        self._count_lbl = lbl("", sz=11, color=TXT2)
+        h.addWidget(self._count_lbl)
+        return bar
+
+    def _on_visible_count(self, n):
+        total = sum(1 for f in __import__("slicer.schema", fromlist=["x"]).FIELDS
+                    if f.editable)
+        if self._search.text().strip():
+            self._count_lbl.setText(f"{n} matching")
+        else:
+            self._count_lbl.setText(f"{n} of {total} apply")
 
     def _build_model_side(self):
         side = QFrame()

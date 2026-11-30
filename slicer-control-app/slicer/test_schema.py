@@ -157,12 +157,69 @@ def test_every_field_is_reachable_through_the_groups():
 
 
 @check
-def test_the_hidden_three_are_the_sla_flags():
-    """The only hidden fields should be PrusaSlicer's hollowing, support and
-    pad toggles, which OLOS disables and the powder bed makes unnecessary."""
-    hidden = sorted(f.key for f in schema.FIELDS if f.hidden)
-    assert hidden == ["is_hollowing_enabled", "is_pad_enabled",
-                      "is_support_enabled"], hidden
+def test_everything_hidden_is_hidden_for_a_stated_reason():
+    """Two reasons, and no third.
+
+    The SLA flags are inside ``v-if="false"`` upstream -- OLOS disables them and
+    the powder bed makes supports and pads unnecessary. The rest are keys the
+    engine reads that OLOS's form never exposes at all, so there is no label,
+    no range and no upstream intent to inherit; they ride on their defaults.
+    Anything hidden for neither reason is an accident.
+    """
+    hidden = {f.key for f in schema.FIELDS if f.hidden}
+    sla = {"is_hollowing_enabled", "is_pad_enabled", "is_support_enabled"}
+    assert sla <= hidden, sorted(sla - hidden)
+    unexplained = {k for k in hidden - sla
+                   if schema.BY_KEY[k].origin != "default"}
+    assert not unexplained, sorted(unexplained)
+
+
+@check
+def test_relevance_predicates_all_run():
+    """A predicate that raises would make its setting permanently visible --
+    which is the safe direction, but it should not happen silently."""
+    v = schema.defaults()
+    for f in schema.FIELDS:
+        if f.visible_when is None:
+            continue
+        try:
+            bool(f.visible_when(v))
+        except Exception as exc:        # noqa: BLE001
+            raise AssertionError(f"{f.key}: {type(exc).__name__}: {exc}")
+
+
+@check
+def test_solid_mode_swaps_which_settings_apply():
+    """Solid mode and contour-plus-infill are alternatives in OLOS, not layers
+    of the same thing, so the two sets must not both be on screen."""
+    v = schema.defaults()
+    assert not schema.is_relevant(schema.BY_KEY["solid_power"], v)
+    assert schema.is_relevant(schema.BY_KEY["infill_power"], v)
+    v["solid_mode_enabled"] = True
+    assert schema.is_relevant(schema.BY_KEY["solid_power"], v)
+    assert not schema.is_relevant(schema.BY_KEY["infill_power"], v)
+
+
+@check
+def test_relevance_cuts_the_form_down_a_lot():
+    """The point of the exercise: OLOS does not show 185 controls at once."""
+    v = schema.defaults()
+    editable = [f for f in schema.FIELDS if f.editable]
+    shown = [f for f in editable if schema.is_relevant(f, v)]
+    assert len(shown) < len(editable) / 2, (len(shown), len(editable))
+
+
+@check
+def test_hidden_and_irrelevant_settings_still_reach_the_engine():
+    """Relevance is about the interface only. Every key the engine reads must
+    still be in the dict it is handed, whether or not it is on screen."""
+    v = schema.defaults()
+    assert set(v) == {f.key for f in schema.FIELDS}
+    off_screen = [f for f in schema.FIELDS
+                  if f.hidden or not schema.is_relevant(f, v)]
+    assert off_screen, "nothing is off screen; the test proves nothing"
+    for f in off_screen:
+        assert f.key in v, f.key
 
 
 @check

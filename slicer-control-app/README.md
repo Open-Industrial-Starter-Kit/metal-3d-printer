@@ -108,6 +108,11 @@ Two routes to the same machine, behind the mode switch at the top of the page.
 | **Gantry** | Leaves the program as a stage file. The optics ride the gantry to every scan path, the way OLOS does it. | Parts larger than the galvo field. |
 | **Galvo** | Splits it into `M610`/`M611`/`M600` blocks, so the gantry only recoats and the mirrors scan. | What the machine is built to do. The part must fit the field. |
 
+The settings form shows only what applies: 68 of 220 at the defaults, 35 with
+Solid Object on, because solid mode and contour-plus-infill are alternatives and
+the engraving settings mean nothing while vectoring. A search box finds a setting
+by name across collapsed sections, and the header says how many apply.
+
 Open a model (STL, 3MF, OBJ or AMF), adjust the settings, press **Slice**, look
 at the scan paths in the Toolpath view, and then **Save…** or **Send to
 Machine**. Sending hands the program to the same upload queue the Facing program

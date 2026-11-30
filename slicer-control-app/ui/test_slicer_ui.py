@@ -351,6 +351,39 @@ def test_the_background_inspection_lands():
     page.shutdown()
 
 
+@check
+def test_the_form_shows_only_what_applies():
+    """OLOS never shows all its controls at once, and neither should this.
+    Flipping Solid Object swaps which half is on screen."""
+    from ui.slicer_form import SettingsForm
+    form = SettingsForm()
+    total = sum(1 for f in schema.FIELDS if f.editable)
+
+    at_defaults = sum(g.apply_relevance(form.values())
+                      for g in form._groups.values())
+    assert at_defaults < total / 2, (at_defaults, total)
+
+    form.apply({"solid_mode_enabled": True})
+    in_solid = sum(g.apply_relevance(form.values())
+                   for g in form._groups.values())
+    assert in_solid != at_defaults, "solid mode changed nothing"
+
+    # and the dict handed to the engine is unaffected by any of it
+    assert set(form.values()) == set(schema.defaults())
+
+
+@check
+def test_searching_finds_settings_in_unopened_sections():
+    """Most sections are collapsed, so a search that only looked at built
+    controls would miss nearly everything."""
+    from ui.slicer_form import SettingsForm
+    form = SettingsForm()
+    hits = sum(g.apply_filter("recoater") for g in form._groups.values())
+    assert hits >= 3, hits
+    none = sum(g.apply_filter("zzzznotasetting") for g in form._groups.values())
+    assert none == 0, none
+
+
 # ── profiles ────────────────────────────────────────────────────────────────
 
 @check

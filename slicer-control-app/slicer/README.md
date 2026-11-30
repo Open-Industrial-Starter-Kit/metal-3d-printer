@@ -302,3 +302,44 @@ control could not express an LPBF layer at all: 0.05 became 0.1, and 0.075, the
 step in this machine's proven job files, became 0.1 as well. The form overrides
 the step and range and opens at `params.LAYER_HEIGHT_MM_TYPICAL`. `params.py`
 keeps OLOS's 1 mm, so the engine still reproduces OLOS exactly when asked to.
+
+## Why the form shows 68 settings and not 220
+
+OLOS has 185 exposed controls, and it never shows them all at once — its form
+carries 95 `v-if` expressions. Solid mode and contour-plus-infill are
+alternatives, not layers of the same thing. Engraving settings mean nothing
+while vectoring. The second variable-grid band only exists once the first is
+switched on. Showing everything regardless is what made this feel like too many
+parameters.
+
+`schema.Field.visible_when` is a predicate over the current values, translated
+from those `v-if` expressions — including the four computed properties they rest
+on (`isEngravingMode`, `firstZoneIsEngraving`, `intermediateZoneIsEngraving`,
+`hasAnyEngravingLayers`). So the interface shows what OLOS would show for the
+same settings:
+
+| State | Settings on screen |
+| --- | --- |
+| Defaults | **68** |
+| Solid Object on | **35** |
+| Everything, ignoring relevance | 217 |
+
+A further **32** are hidden outright, because OLOS's form never exposes them at
+all — `surface_skin_*`, `internal_floor_support_*` and a few derived values. The
+engine reads them and they ride on their defaults; there is no label, range or
+upstream intent to inherit.
+
+Extracting those conditions took three attempts, and the first two were wrong in
+ways that would have hidden the wrong things:
+
+- **A guard that rejected its own output.** String literals like `'engraving'`
+  read as unknown identifiers, so 46 perfectly good conditions were discarded.
+- **Indentation-based nesting.** A Vue tag's attributes are indented deeper than
+  the tag, and self-closing tags have no `</…>`, so the stack both over- and
+  under-popped — a `div`'s condition stayed in force over everything that
+  followed it, and `<q-input v-if=… />` never popped at all. That gave
+  `engraving_contour_thickness` the condition `intermediate_zone_enabled`, which
+  is nonsense. It now scans tags, not lines, respecting quoted attributes.
+
+Relevance is an interface concern only. Every key the engine reads is still in
+the dict it is handed, hidden or not — `test_schema.py` asserts it.

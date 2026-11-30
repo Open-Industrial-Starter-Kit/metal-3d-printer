@@ -14,7 +14,7 @@ sections. ``ui/pages/cam.py`` in the Piccola app made the same call for its
 webviews and recorded the same reason.
 """
 
-from PySide6.QtCore import QLocale, Qt, Signal
+from PySide6.QtCore import QLocale, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QWidget, QFrame, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel,
     QPushButton, QScrollArea, QSpinBox, QDoubleSpinBox, QComboBox, QSizePolicy,
@@ -114,6 +114,11 @@ class _GroupHeader(QPushButton):
         autoscale(self, self._style)
         self.toggled.connect(lambda *_: self._refresh())
 
+    def set_count(self, n):
+        if n != self._count:
+            self._count = n
+            self._refresh()
+
     def _refresh(self):
         arrow = "▾" if self.isChecked() else "▸"
         self.setText(f"  {arrow}  {self._title}    ({self._count})")
@@ -147,6 +152,7 @@ class _Group(QWidget):
         v.setSpacing(0)
         autoscale(self, lambda x: x.layout().setSpacing(px(4)))
 
+        self._rows = {}          # key -> (label widget, control widget)
         self._header = _GroupHeader(title, len(fields))
         v.addWidget(self._header)
 
@@ -191,6 +197,7 @@ class _Group(QWidget):
                 control.setToolTip(f.tooltip)
             self._grid.addWidget(name, row, 0)
             self._grid.addWidget(control, row, 1, alignment=Qt.AlignRight)
+            self._rows[f.key] = (name, control)
             row += 1
         self._grid.setColumnStretch(0, 1)
 
@@ -338,13 +345,53 @@ class _Group(QWidget):
     def expand(self, on=True):
         self._header.setChecked(on)
 
+    # ── relevance and search ────────────────────────────────────────────────
+
+    def _show_only(self, keep):
+        if self._built:
+            live = {f.key for f in keep}
+            for key, (label, control) in self._rows.items():
+                on = key in live
+                label.setVisible(on)
+                control.setVisible(on)
+        self._header.set_count(len(keep))
+        return len(keep)
+
+    def apply_relevance(self, values):
+        """Show only the settings that apply. Returns how many that is.
+
+        A group with none is hidden whole by the caller: most are, at any one
+        time, because solid mode and contour-plus-infill are alternatives and
+        the engraving settings mean nothing while vectoring.
+        """
+        return self._show_only([f for f in self._fields
+                                if schema.is_relevant(f, values)])
+
+    def apply_filter(self, needle):
+        """Show only rows matching a search string, relevant or not.
+
+        Builds the body if it matches, so a search finds settings in sections
+        that have never been opened -- which is most of them.
+        """
+        keep = [f for f in self._fields
+                if needle in f.label.lower() or needle in f.key.lower()]
+        if keep and not self._built:
+            self._build()
+            self._body.setVisible(True)
+            self._header.setChecked(True)
+        return self._show_only(keep)
+
 
 class SettingsForm(QScrollArea):
     """Every group, scrollable. The whole settings half of a slicer panel."""
 
     changed = Signal()
 
-    def __init__(self, expanded=("General", "Machine", "Layer Settings")):
+    #: How many settings are currently on screen, for the header.
+    visible_count_changed = Signal(int)
+
+    def __init__(self, expanded=("General", "Layer Settings",
+                                 "Contour/Wall Settings")):
         super().__init__()
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.NoFrame)
@@ -360,7 +407,7 @@ class SettingsForm(QScrollArea):
 
         self._groups = {}
         for name, note, fields in schema.groups_with_fields():
-            g = _Group(name, note, fields, self.changed.emit)
+            g = _Group(name, note, fields, self._on_edit)
             self._groups[name] = g
             v.addWidget(g)
         v.addStretch(1)
@@ -369,6 +416,45 @@ class SettingsForm(QScrollArea):
         for name in expanded:
             if name in self._groups:
                 self._groups[name].expand(True)
+
+        # Re-evaluating relevance on every keystroke in a spin box would rebuild
+        # the form mid-type, so edits are coalesced.
+        self._settle = QTimer(self)
+        self._settle.setSingleShot(True)
+        self._settle.setInterval(120)
+        self._settle.timeout.connect(self._refresh_relevance)
+        self._filter = ""
+        self._refresh_relevance()
+
+    # ── relevance ───────────────────────────────────────────────────────────
+
+    def _on_edit(self):
+        self._settle.start()
+        self.changed.emit()
+
+    def set_filter(self, text):
+        """Show only settings whose label or key matches. Empty shows all."""
+        self._filter = (text or "").strip().lower()
+        self._refresh_relevance()
+
+    def _refresh_relevance(self):
+        """Hide the settings that do not apply, and the groups left empty.
+
+        OLOS never shows all 185 of its controls at once -- solid mode and
+        contour-plus-infill are alternatives, the engraving settings mean
+        nothing while vectoring, the second variable-grid band only exists once
+        the first is on. Showing everything regardless is what made this feel
+        like too many parameters.
+        """
+        values = self.values()
+        shown = 0
+        for name, g in self._groups.items():
+            n = g.apply_relevance(values)
+            if self._filter:
+                n = g.apply_filter(self._filter)
+            g.setVisible(n > 0)
+            shown += n
+        self.visible_count_changed.emit(shown)
 
     def values(self):
         """Every setting: the schema's defaults, overlaid with what the
@@ -385,6 +471,7 @@ class SettingsForm(QScrollArea):
     def apply(self, values):
         for g in self._groups.values():
             g.apply(values)
+        self._refresh_relevance()
 
     def reset(self):
         """Back to how the form opened.
