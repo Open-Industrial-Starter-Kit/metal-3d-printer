@@ -68,6 +68,10 @@ void gcode_load(const char *text, size_t len)
 }
 
 void gcode_start(void)  { s_pos = 0; reset_modal(); s_running = (s_buf && s_len); }
+
+// Only the interpreter's belief about the current position. No frame is emitted and
+// the mirrors do not move; the next G0 simply starts its interpolation from here.
+void gcode_set_position(float x_mm, float y_mm) { s_x = x_mm; s_y = y_mm; }
 void gcode_resume(void) { if (s_buf && s_pos < s_len) s_running = true; }
 void gcode_abort(void)  { s_running = false; s_in_move = false; s_hold = 0; }
 bool gcode_is_running(void) { return s_running; }

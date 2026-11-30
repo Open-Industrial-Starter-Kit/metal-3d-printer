@@ -639,6 +639,28 @@ int main() {
             if (gcode_is_running())
                 run_gcode_frames(pio, sm_x, sm_y);
 
+            //[2026-11-30] The beam must not survive the run that was firing it.
+            //
+            // run_gcode_frames() gates off when the interpreter reports anything
+            // other than a point -- but only because it is still being called.
+            // gcode_abort() sets s_running false, so the line above stops calling
+            // it, and that laser_apply(false) is never reached: an abortLayer in
+            // the middle of a mark left the gate ON. With the red pointer that is
+            // invisible; with the RFL-C200A fitted it is a beam left on a
+            // stationary spot.
+            //
+            // Enforced as an invariant on the transition rather than inside
+            // abortLayer, so it holds for every way a run can end -- abort, a
+            // malformed program, or the buffer running out -- and not just the
+            // one that was noticed.
+            {
+                static bool was_running = false;
+                const bool now_running = gcode_is_running();
+                if (was_running && !now_running)
+                    laser_apply(false, 0.0f);
+                was_running = now_running;
+            }
+
             //[2026-11-27] Park the mirrors at a commanded point. One frame per axis is
             // enough: the PIO's pull is non-blocking, so with an empty FIFO it keeps
             // re-shifting the last word and the head simply holds position.

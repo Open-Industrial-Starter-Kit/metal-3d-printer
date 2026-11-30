@@ -71,7 +71,22 @@ extern gcode_config_t gcode_config;
 void gcode_load(const char *text, size_t len);
 
 // Restart from the beginning of the buffer with modal state reset.
+//
+// Modal state includes the interpreter's idea of where the mirrors are, which it
+// has no way of knowing and therefore zeroes. Call gcode_set_position() straight
+// after if the real position is known -- it almost always is.
 void gcode_start(void);
+
+// Tell the interpreter where the mirrors actually are.
+//
+// Nothing moves: this only corrects the interpreter's starting assumption, so the
+// first G0 of a program travels from the real position instead of from the field
+// origin. It matters because every galvo block is loaded and started separately,
+// so without it a 263-layer job sweeps the mirrors in from (0,0) at every single
+// layer -- up to 163 mm across the field, 263 times, with the laser gated off but
+// the motion very much real. There is no G92 in this dialect to do it from the
+// program side.
+void gcode_set_position(float x_mm, float y_mm);
 
 // Continue past a GCODE_LAYER_END.
 void gcode_resume(void);

@@ -1652,6 +1652,24 @@ void stopJobWithReset() {
 
   serialManager.CPUASerialWrite(GRBL_STOP_RESET);
 
+  // Stop the MIRRORS too. The soft reset above only reaches grblHAL, so on a routed
+  // job Stop abandoned the gantry and left CPU-C scanning whatever layer it was in
+  // the middle of -- the galvo simply carried on. Nothing downstream noticed,
+  // because CPU-B had already marked the job finished.
+  //
+  // Sent unconditionally rather than only when galvoScanActive is set: that flag is
+  // CPU-B's belief about CPU-C, and Stop is exactly the moment not to trust it. Both
+  // commands are harmless when nothing is loaded -- CPU-C answers and does nothing.
+  //
+  // abortLayer stops the interpreter and marks the layer done; clearLayer then drops
+  // the buffered layer itself. Without the second one a DONE layer stays in PSRAM and
+  // the next startLayer re-scans it, so a stopped job could be resumed into the
+  // middle of the layer it was stopped in. clearLayer refuses while SCANNING or
+  // PAUSED, which is why it follows the abort rather than replacing it.
+  serialManager.CPUCSerialPrintln("{\"type\":\"command\",\"commandType\":\"abortLayer\"}");
+  serialManager.CPUCSerialPrintln("{\"type\":\"command\",\"commandType\":\"clearLayer\"}");
+  galvoScanActive = false;
+
   isJobRunning = false;
   isDryRunActive = false;
   pendingDryRunFeedRate = false;

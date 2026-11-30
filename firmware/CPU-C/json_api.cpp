@@ -381,6 +381,14 @@ static void handle_command(api_source_t src, const char *json)
 
         gcode_load(layer_data(), layer_bytes());
         gcode_start();
+        // gcode_start() zeroes the interpreter's position, because the module has no
+        // way to know it. We do: api_state.galvo_position_* is updated from the point
+        // stream and from manual positioning alike, so it is where the mirrors really
+        // are. Without this the first G0 of every layer interpolates in from the field
+        // origin -- a sweep of up to 163 mm, once per layer, which on a 263-layer job
+        // is most of what you see.
+        gcode_set_position((float)api_state.galvo_position_x_mm,
+                           (float)api_state.galvo_position_y_mm);
         s_event_src = src;                 // layerComplete goes back to whoever asked
 
         // The test rectangle must not fight the interpreter for the FIFO.
