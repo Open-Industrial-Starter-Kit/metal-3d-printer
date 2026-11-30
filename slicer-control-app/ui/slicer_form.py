@@ -390,8 +390,11 @@ class SettingsForm(QScrollArea):
     #: How many settings are currently on screen, for the header.
     visible_count_changed = Signal(int)
 
-    def __init__(self, expanded=("General", "Layer Settings",
-                                 "Contour/Wall Settings")):
+    def __init__(self, expanded=()):
+        """``expanded`` names sections to open at startup. Empty by default:
+        every section starts collapsed, so the page opens as a list of headings
+        with their counts rather than a wall of controls. A search still reaches
+        into collapsed sections and opens the ones that match."""
         super().__init__()
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.NoFrame)
