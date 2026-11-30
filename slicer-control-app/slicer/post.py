@@ -45,13 +45,23 @@ from . import retarget
 # The machine envelope
 # ──────────────────────────────────────────────────────────────────────────────
 #
-# These are CPU-B's current values, copied from firmware/CPU-B/src/Config.h so
-# the check predicts what the firmware will actually do. They are *Piccola's*
-# envelope, not this machine's -- this printer is roughly X 400, Y 200, Z 92 --
-# and the zero and direction convention for it has not been settled. That is
-# exactly why they are settings here rather than constants: when Config.h is
-# corrected, these move with it, and until then the check reports the truth
-# about what the firmware will accept today.
+# This check exists to predict what the firmware will actually do, so it tracks
+# firmware/CPU-B/src/Config.h rather than describing an ideal machine.
+#
+# CPU-B no longer enforces soft limits: SOFT_LIMITS_ENABLED is false there,
+# because every value it shipped with was *Piccola's* -- a 143 x 145 x 70 mm
+# mill -- and this printer is roughly X 400, Y 200, Z 92 in negative machine
+# coordinates. Enforcing them refused every real program at its bed reference,
+# silently. So the mirror below follows: with nothing enforced there is no
+# envelope to measure against, and reporting one would be inventing a limit the
+# machine does not have.
+#
+# The numbers are kept for when this machine's envelope is measured. Set
+# SOFT_LIMITS_ENFORCED back to True in the same change that corrects both these
+# values and Config.h -- they have to agree, or the app and the machine
+# disagree about what will run.
+
+SOFT_LIMITS_ENFORCED = False
 
 DEFAULT_ENVELOPE = {
     "min_x": 0.0, "max_x": 143.0,
@@ -203,12 +213,18 @@ def check_envelope(gcode, envelope=None, skip_galvo_blocks=False):
     ``isWithinSoftLimitRange`` at all, so their extremes are reported for the
     operator and never refused.
     """
-    env = dict(DEFAULT_ENVELOPE)
-    env.update(envelope or {})
+    # An explicit envelope is always honoured -- that is how a caller asks
+    # "would this fit *these* limits?", and how this is tested. Without one,
+    # there is an envelope to check only while the firmware enforces its own.
+    env = None
+    if envelope is not None or SOFT_LIMITS_ENFORCED:
+        env = dict(DEFAULT_ENVELOPE)
+        env.update(envelope or {})
+
     spans = machine_extremes(gcode, skip_galvo_blocks=skip_galvo_blocks)
     notes = []
 
-    for ax in ("X", "Y", "Z"):
+    for ax in ("X", "Y", "Z") if env else ():
         if ax not in spans:
             continue
         lo, hi = spans[ax]
@@ -239,7 +255,19 @@ def check_envelope(gcode, envelope=None, skip_galvo_blocks=False):
     # This is not corrected here. Inverting the sign on an assumption is how a
     # recoater gets destroyed, and the machine's zero and direction convention
     # has not been settled. So it is stated, with the evidence.
-    if "Z" in spans:
+    if "Z" in spans and env is None:
+        # Nothing enforces a Z convention now, so this cannot be stated as a
+        # refusal -- but it is still the thing most likely to break hardware,
+        # so it is said once, plainly, and does not block the export.
+        zlo, zhi = spans["Z"]
+        if zhi > 1e-6:
+            notes.append(Note("info",
+                f"The build piston steps towards +Z, reaching {zhi:.2f} mm. "
+                f"OLOS climbs Z by one layer height per layer, which on its "
+                f"machine lowers the platform. Confirm that is true here "
+                f"before fitting the recoater blade: if +Z raises this "
+                f"platform instead, the piston climbs into the blade."))
+    elif "Z" in spans:
         zlo, zhi = spans["Z"]
         if zhi > 1e-6 and env["max_z"] <= 1e-6:
             notes.append(Note("fail",

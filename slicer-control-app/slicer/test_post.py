@@ -108,14 +108,31 @@ def test_g92_per_axis_only():
 # ── the envelope check ──────────────────────────────────────────────────────
 
 @check
-def test_olos_output_is_refused_against_cpub_defaults():
-    """The finding this module exists for: with CPU-B's shipped envelope, an
-    OLOS program cannot run, and the firmware would stop it silently."""
+def test_nothing_is_refused_while_the_firmware_enforces_nothing():
+    """CPU-B's SOFT_LIMITS_ENABLED is false, so there is no envelope to fail
+    against and an OLOS program must leave the panel. Measuring it against the
+    Piccola numbers the firmware stopped enforcing would refuse a program the
+    machine will now accept."""
+    assert not post.SOFT_LIMITS_ENFORCED, "this test describes the disabled case"
     notes, spans = post.check_envelope(two_layer())
     fails = [n for n in notes if n.severity == "fail"]
-    assert fails, "the shipped envelope should refuse OLOS's bed reference"
-    assert any("soft limits" in n.text for n in fails), fails
+    assert not fails, fails
+    # The measurement itself must still be right -- only the verdict is gone.
     assert spans["X"][0] <= -395.5 + 1e-6, spans["X"]
+
+
+@check
+def test_an_explicit_envelope_is_still_checked():
+    """Passing limits asks "would this fit these?", which is how the check is
+    used once this machine's envelope is known. That path must keep working
+    while the default one enforces nothing."""
+    tight = {"min_x": 0.0, "max_x": 143.0,
+             "min_y": -145.0, "max_y": 0.0,
+             "min_z": -70.0, "max_z": 0.0}
+    notes, _ = post.check_envelope(two_layer(), tight)
+    fails = [n for n in notes if n.severity == "fail"]
+    assert fails, "an explicit envelope should still refuse OLOS's bed reference"
+    assert any("soft limits" in n.text for n in fails), fails
 
 
 @check
@@ -126,15 +143,16 @@ def test_a_roomy_envelope_passes():
 
 
 @check
-def test_the_piston_direction_is_called_out_separately():
-    """Z climbing against a zero-topped envelope is a different problem from
-    the limits being too narrow, and has a different fix, so it gets its own
-    note rather than hiding inside the generic one."""
+def test_the_piston_direction_is_still_said_but_does_not_block():
+    """The +Z step is the thing most likely to break hardware, so it survives
+    the limits being switched off -- as information, not as a refusal. Stating
+    it as a failure would be wrong now: nothing enforces a Z convention, so
+    there is no envelope for it to contradict."""
     notes, _ = post.check_envelope(two_layer())
     piston = [n for n in notes if "piston" in n.text]
     assert piston, "the +Z piston step was not reported"
-    assert piston[0].severity == "fail"
-    # It must not fire where the envelope allows positive Z.
+    assert piston[0].severity == "info", piston[0]
+    # It must not fire where an explicit envelope allows positive Z.
     notes, _ = post.check_envelope(two_layer(), ROOMY)
     assert not [n for n in notes if "piston" in n.text]
 

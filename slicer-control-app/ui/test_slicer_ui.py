@@ -523,11 +523,12 @@ def test_slicing_through_the_panel_produces_a_program_and_notes():
         text = open(panel._out_path).read()
         assert "M611" in text, "the galvo route wrote an unrouted program"
         assert panel._notes.notes, "no notes were shown"
-        # With CPU-B's shipped envelope this program cannot run, and the panel
-        # must say so rather than offering it.
-        assert not panel._result.ok, "the soft-limit check did not fire"
-        assert panel.blocking_failures(), \
-            "a program that will not run would have been offered"
+        # CPU-B enforces no soft limits, so nothing here may refuse the
+        # program: a panel that still measured it against the envelope the
+        # firmware stopped enforcing would block a job the machine accepts.
+        assert panel._result.ok, [n.text for n in panel._result.notes
+                                  if n.severity == "fail"]
+        assert not panel.blocking_failures(), panel.blocking_failures()
     page.shutdown()
 
 
@@ -553,7 +554,12 @@ def test_the_gantry_route_writes_an_unrouted_program():
 def test_a_program_that_will_not_run_is_refused_for_the_machine():
     """Sending is refused; saving is the operator's business and only warns.
     Checked through the predicate, because the report itself is a modal dialog
-    and a safety rule that needs a human to click cannot be tested."""
+    and a safety rule that needs a human to click cannot be tested.
+
+    The failure is injected rather than provoked by slicing something out of
+    bounds. Nothing refuses a program by default now that CPU-B enforces no
+    soft limits, and the rule being tested is "a fail note blocks the send",
+    which should hold whichever check raised it."""
     from ui.pages.cam import CamPage
     page = CamPage()
     page.set_mode("galvo")
@@ -563,9 +569,13 @@ def test_a_program_that_will_not_run_is_refused_for_the_machine():
         panel._form.apply({"layer_height": 0.2, "layer_speed": 1000})
         panel._start_slice()
         _run_slice(panel)
+        assert not panel.blocking_failures(), \
+            "nothing should refuse this program as things stand"
+        panel._result.notes = list(panel._result.notes) + [
+            post_mod.Note("fail", "a check that refuses this program")]
         failures = panel.blocking_failures()
-        assert failures, "CPU-B's envelope should refuse this program"
-        assert any("soft limits" in n.text for n in failures), failures
+        assert failures, "a fail note did not block the send"
+        assert any("refuses this program" in n.text for n in failures), failures
     page.shutdown()
 
 
@@ -584,11 +594,9 @@ def test_send_emits_the_signal_main_window_listens_for():
         panel._form.apply({"layer_height": 0.2, "layer_speed": 1000})
         panel._start_slice()
         _run_slice(panel)
-        # The envelope check refuses this program, so bypass the gate to test
-        # the wiring rather than the gate -- which its own test covers.
-        panel._result.notes = [n for n in panel._result.notes
-                               if n.severity != "fail"]
-        assert not panel.blocking_failures(), "the gate should now be clear"
+        # Nothing refuses this program, so the gate is already clear and this
+        # test is about the wiring behind it, which its own test covers.
+        assert not panel.blocking_failures(), panel.blocking_failures()
         panel._send()
     assert seen, "Send emitted nothing"
     paths, dest = seen[0]
