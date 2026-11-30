@@ -49,6 +49,30 @@ typedef struct {
 #define DRY_RUN_FEED_RATE_MM_PER_MIN 3000
 #define MAX_WORK_DIMENSION_XY_MM 150.0f
 #define MAX_WORK_DIMENSION_Z_MM 70.0f
+// Soft limits: OFF.
+//
+// Every SOFT_LIMIT_* and MAX_WORK_DIMENSION_* value below is Piccola CNC's, inherited
+// with this firmware, and none of them describe this machine. Piccola is a 143 x 145 x 70
+// mm mill whose work area sits in +X/-Y; this is an LPBF printer with roughly 400 mm of X,
+// 200 mm of Y and 92 mm of Z, addressed in negative machine coordinates, plus the A
+// reservoir and B recoater axes that have no equivalent on a mill and were never checked
+// here at all.
+//
+// Keeping them was worse than having none. A sliced program's second instruction is its bed
+// reference, G53 X-238.5 Y-158.0, which is outside Piccola's X range, so every real job was
+// refused at line two -- and on the job path a refusal calls stopJobWithReset() and returns
+// without sending the app an error, so the machine stopped dead and said nothing. The
+// recoat routine's G53 X-395.5 and its G1 Z0.075 were rejected for the same reason.
+//
+// The numbers are kept rather than deleted so that what was being enforced stays on the
+// record, and so the checks can be switched back on in one place once this machine's
+// envelope has been measured. Until then the hard limit switches are the backstop -- all
+// five are confirmed working and wired to the correct axis.
+//
+// Turning this back to true without first replacing the values below would restore the
+// silent job kill, so replace them in the same change.
+#define SOFT_LIMITS_ENABLED false
+
 #define SOFT_LIMIT_MIN_X_MM 0.0f
 // How far a press-and-hold jog may run when the machine has NOT been homed, in mm.
 //

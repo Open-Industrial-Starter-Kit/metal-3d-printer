@@ -1429,6 +1429,11 @@ bool isRotaryBlockedHomingCommandLine(const char* lineBuffer) {
 
 bool isWithinSoftLimitRange(float x, float y, float z) {
 
+  // Disabled: see SOFT_LIMITS_ENABLED in Config.h. The bounds below are Piccola CNC's and
+  // refuse this machine's own bed reference, so enforcing them refused every job.
+  if (!SOFT_LIMITS_ENABLED)
+    return true;
+
   return x >= SOFT_LIMIT_MIN_X_MM && x <= SOFT_LIMIT_MAX_X_MM
     && y >= SOFT_LIMIT_MIN_Y_MM && y <= SOFT_LIMIT_MAX_Y_MM
     && z >= SOFT_LIMIT_MIN_Z_MM && z <= SOFT_LIMIT_MAX_Z_MM;
@@ -2620,7 +2625,9 @@ bool finalizeTransferredFile() {
     return false;
   }
 
-  if (gcodeBoundsUtil.hasBounds()) {
+  // Gated with the soft limits: MAX_WORK_DIMENSION_* is Piccola's 150 x 150 x 70 work
+  // volume, so this refused any file larger than the mill it came from.
+  if (SOFT_LIMITS_ENABLED && gcodeBoundsUtil.hasBounds()) {
     const float sizeX = gcodeBoundsUtil.getMaxX() - gcodeBoundsUtil.getMinX();
     const float sizeY = gcodeBoundsUtil.getMaxY() - gcodeBoundsUtil.getMinY();
     const float sizeZ = gcodeBoundsUtil.getMaxZ() - gcodeBoundsUtil.getMinZ();
@@ -5580,7 +5587,11 @@ void handleJsonCommand(){
       // instead: one hold travels that far, the operator holds again for more, and the hard
       // limits are the backstop. Refusing the jog outright (which this did) means a machine
       // whose homing is not set up can never press-and-hold at all.
-      const bool jogToLimit = homedSincePowerOn;
+      // With SOFT_LIMITS_ENABLED false there is no soft limit to run to, so a homed
+      // machine takes the same bounded hold as an unhomed one rather than computing a
+      // distance from Piccola's envelope -- which on this machine would send a jog
+      // hundreds of mm the wrong way, or refuse to move at all.
+      const bool jogToLimit = homedSincePowerOn && SOFT_LIMITS_ENABLED;
 
       float jogX = 0.0f, jogY = 0.0f, jogZ = 0.0f;
 

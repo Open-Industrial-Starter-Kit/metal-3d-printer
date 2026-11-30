@@ -603,8 +603,12 @@ documented in **[../CPU-C/README.md](../CPU-C/README.md)**.
 - Bounds are computed from `G0`, `G1`, `G2` and `G3` moves. Arcs contribute their true extent rather than just their endpoints: the centre and swept angle are resolved from the `I`/`J`/`K` offsets, and whichever of the four cardinal extreme points the arc actually sweeps through are folded into the box. This is plane-aware (`G17`/`G18`/`G19` — a `G18` arc bulges into Z, not Y), and helical arcs get the matching height on the axis normal to the plane. Modal arcs (a `G2`/`G3` stated once, followed by bare coordinate lines) are measured the same way.
 - `G53`, `G92` and unsupported coordinate-transform commands are excluded from the bounds and mark the stored metadata approximate (`EXACT=0`). Arcs also mark `EXACT=0`, but only when their centre cannot be resolved — `R`-format arcs (no `I`/`J`/`K`) or a degenerate radius — in which case just the endpoint is measured and the bulge is missing.
 - Estimated duration is accumulated in whole seconds using a simple version 1 model: `G0` uses `GCODE_RAPID_FEED_RATE_MM_PER_MIN`, `G1` uses the modal feed, and `G2`/`G3` use a rough arc-length estimate.
-- Finalization rejects files whose computed bounds exceed configured limits:
-- XY upload bound (`MAX_WORK_DIMENSION_XY_MM`) = 150 mm, Z upload bound (`MAX_WORK_DIMENSION_Z_MM`) = 70 mm.
+- Finalization rejects files whose computed bounds exceed configured limits — **not currently
+  enforced**: this check is gated on `SOFT_LIMITS_ENABLED`, which is `false`, because
+  `MAX_WORK_DIMENSION_*` is Piccola CNC's 150 x 150 x 70 work volume and refused any file
+  larger than the mill this firmware came from. `fileDimensionsExceeded` is therefore never
+  returned at present.
+- XY upload bound (`MAX_WORK_DIMENSION_XY_MM`) = 150 mm, Z upload bound (`MAX_WORK_DIMENSION_Z_MM`) = 70 mm. *(both inert while soft limits are off)*
 - On this rejection, upload fails with `fileDimensionsExceeded` and no final file is saved. The response also reports the measured job size and the limit for each axis, so the client can name the offending axis and by how much it overruns:
   `{"result":"failure","error":"fileDimensionsExceeded","fileWidth":180.5,"fileDepth":92.0,"fileHeight":12.4,"maxFileWidth":150,"maxFileDepth":150,"maxFileHeight":70}`
   Sizes use the same mapping as the file listing: `SIZEX` -> `fileWidth`, `SIZEY` -> `fileDepth`, `SIZEZ` -> `fileHeight`. `maxFileWidth` and `maxFileDepth` both carry the single XY limit; they are sent per-axis so the client can compare field by field.
@@ -1066,9 +1070,27 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 - The machine-coordinate moves (`moveMachine*`, 5.26.1+) are absolute only; they take no `relative`.
 
 **Runtime soft-limit envelope used by movement checks:**
-- X: 0 to 143 mm
-- Y: -145 to 0 mm
-- Z: -70 to 0 mm
+
+> **Soft limits are OFF** (`SOFT_LIMITS_ENABLED false`, `Config.h`), so
+> `isWithinSoftLimitRange()` returns true for every target and **no command below can
+> return `softLimitExceeded`** until it is switched back on. The documented replies are
+> left in place because the checks are compiled, not deleted.
+>
+> The envelope below is Piccola CNC's, inherited with this firmware, and does not describe
+> this machine: this is an LPBF printer with roughly 400 mm of X, 200 mm of Y and 92 mm of
+> Z, addressed in NEGATIVE machine coordinates, plus the A reservoir and B recoater axes
+> that a mill does not have. Enforcing it refused every real job at its second instruction
+> — the bed reference `G53 X-238.5 Y-158.0` — and on the job path a refusal calls
+> `stopJobWithReset()` without sending the client an error, so the machine stopped dead and
+> said nothing. The hard limit switches are the backstop; all five are confirmed wired to
+> the correct axis.
+>
+> Re-enabling it means replacing these numbers in the same change, or the silent job kill
+> comes back.
+
+- X: 0 to 143 mm *(not enforced)*
+- Y: -145 to 0 mm *(not enforced)*
+- Z: -70 to 0 mm *(not enforced)*
 
 **Behavior:**
 - Sends `G90 G1 X<x> F<feedRate>` to GRBL, or `G91 G1 X<x> F<feedRate>` + `G90` when
@@ -1461,6 +1483,12 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
   -X.
 
 **Behavior:**
+- **While soft limits are off** (`SOFT_LIMITS_ENABLED false`) there is no soft limit to run
+  to, so every press takes the bounded hold described below for an unhomed machine —
+  `JOG_UNHOMED_MAX_MM` per hold, in the requested direction — whether the machine has been
+  homed or not. Computing the distance from Piccola's envelope instead would send a jog
+  hundreds of mm the wrong way, or refuse to move at all. The rest of this section describes
+  the behaviour with soft limits enabled.
 - Implements press-and-hold jogging as a single long "jog-to-limit" move, not a stream of
   small steps. On the first `jog` message of a press the firmware commits ONE native jog
   command that travels all the way to the soft-limit in the requested direction(s):
