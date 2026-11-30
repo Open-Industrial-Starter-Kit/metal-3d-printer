@@ -197,9 +197,9 @@ current state of all of them.
 | Command | GPIO | Net | Switches |
 | --- | --- | --- | --- |
 | `setGalvoPower` | GP20 + GP19 | `PIO_PWR_RLY`, `PIO_15V_RLY` | K6 and K7, the +15 V and −15 V rails to the scan head |
-| `setLaserInterlock` | GP24 | `Interlock_RLY` | the RFL-C200A interlock pin pairs on the DB25 |
-| `setLaserMainPower` | GP26 | `LaserPowerON` | `REMOTE_PWRON`, the laser's main-power emulation |
-| `setLaserRemoteOn` | GP25 | `LaserRemoteON` | `REMOTE_ON`, the laser's start emulation |
+| `setLaserInterlock` | GP13 | `Interlock_RLY` | the RFL-C200A interlock pin pairs on the DB25 |
+| `setLaserMainPower` | GP15 | `LaserPowerON` | `REMOTE_PWRON`, the laser's main-power emulation |
+| `setLaserRemoteOn` | GP14 | `LaserRemoteON` | `REMOTE_ON`, the laser's start emulation |
 
 **Every relay is open at boot** and only closes when something asks, so powering the board
 energises nothing.

@@ -69,9 +69,21 @@
 // Raycus RFL-C200A control relays. These are individual relay controls, NOT a power-up
 // sequencer: the vendor's required order is interlock closed, then main power, then remote
 // on, and honouring that is the caller's job.
-#define LASER_INTERLOCK_RLY_PIN  24   // Interlock_RLY  -> the DB25 interlock pin pairs
-#define LASER_MAIN_POWER_RLY_PIN 26   // LaserPowerON   -> REMOTE_PWRON
-#define LASER_REMOTE_ON_RLY_PIN  25   // LaserRemoteON  -> REMOTE_ON
+//[2026-11-30] These were 24/26/25 and drove nothing. The relays are populated and the
+// firmware was setting its flags correctly, but no relay ever clicked -- while the galvo
+// pair on GP19/GP20 clicked audibly from the same code path.
+//
+// The schematic names CPU-C's GPIO nets CGPnn, and pairs them: CGP19 with PIO_15V_RLY,
+// which is the galvo relay this firmware already drives on GP19 and which demonstrably
+// works. That is what makes the rest of the list trustworthy rather than a guess:
+//
+//   CGP13 -> R97 -> Interlock_RLY      CGP15 -> LaserPowerON
+//   CGP14 -> LaserRemoteON             CGP16 -> LaserErrRST (not driven here)
+//
+// Nothing is on CGP24-26, which is why writing them was silent.
+#define LASER_INTERLOCK_RLY_PIN  13   // Interlock_RLY  -> the DB25 interlock pin pairs
+#define LASER_MAIN_POWER_RLY_PIN 15   // LaserPowerON   -> REMOTE_PWRON
+#define LASER_REMOTE_ON_RLY_PIN  14   // LaserRemoteON  -> REMOTE_ON
 
 // Beam control, driven per point by the G-code interpreter.
 //   Laser_PWM goes to the LM358 PWM-to-0..10 V converter, so it sets POWER.
