@@ -122,6 +122,20 @@ class ConsolePage(QWidget):
         self._cmd_wrap = QFrame()
         self._cmd_wrap.setObjectName("conCmd")
         self._cw = QHBoxLayout(self._cmd_wrap)
+        # GRBL passthrough. CPU-B drops every raw line unless this is on, and
+        # it is what echoes CPU-A's replies back to USB -- with it off, typing
+        # "$$" produces complete silence and looks like a broken console.
+        # A visible switch rather than enabling it on the first raw line,
+        # because it also decides whether a stray non-JSON line reaches the
+        # motion controller, and that should never happen by accident.
+        self._grbl_btn = QPushButton("GRBL")
+        self._grbl_btn.setCheckable(True)
+        self._grbl_btn.setCursor(Qt.PointingHandCursor)
+        self._grbl_btn.setToolTip(
+            "Pass raw lines through to grblHAL on CPU-A, and echo its replies.\n"
+            "Needed for $$ and any other $ command. Off, CPU-B drops them.")
+        self._cw.addWidget(self._grbl_btn)
+
         self._cmd_input = QLineEdit()
         self._cmd_input.setPlaceholderText("Type Command")
         self._cmd_input.installEventFilter(self)   # ↑/↓ history recall
@@ -195,6 +209,17 @@ class ConsolePage(QWidget):
             f"* {{ border: none; background: transparent; font-size: {fs(12)}px; }}"
             + POPUPS
         )
+        self._grbl_btn.setFixedHeight(px(34))
+        self._grbl_btn.setMinimumWidth(px(52))
+        self._grbl_btn.setStyleSheet(f"""
+            QPushButton {{
+                background: #4C566A; color: #D8DEE9; border: none;
+                border-radius: {px(6)}px; font-size: {fs(11)}px; font-weight: bold;
+            }}
+            QPushButton:checked {{ background: #A3BE8C; color: #2E3440; }}
+            QPushButton:hover {{ background: #5E6B82; }}
+            QPushButton:checked:hover {{ background: #B4CC9C; }}
+        """)
         self._send_btn.setFixedSize(px(34), px(34))
         self._send_btn.setStyleSheet(f"""
             QPushButton {{ background: {LIGHT}; border-radius: {px(8)}px;
@@ -364,6 +389,20 @@ class ConsolePage(QWidget):
         self._conn = conn
         conn.log_received.connect(self._append)
 
+        def _set_passthrough(on: bool) -> None:
+            conn.send({"type": "command",
+                       "commandType": ("enableCPUAPassthrough" if on
+                                       else "disableCPUAPassthrough")})
+            self._append(
+                "[GRBL] passthrough on — raw lines now reach CPU-A, and its "
+                "replies are echoed here. If $$ returns nothing, send "
+                '{"type":"command","commandType":"grblSoftReset"} first: CPU-B '
+                "discards raw lines while it is still waiting for an 'ok'." if on
+                else "[GRBL] passthrough off — raw lines will not reach CPU-A",
+                conn.C_INFO)
+
+        self._grbl_btn.toggled.connect(_set_passthrough)
+
         def _send() -> None:
             text = self._cmd_input.text().strip()
             if not text:
@@ -375,6 +414,17 @@ class ConsolePage(QWidget):
                     conn.send_raw(text)
             else:
                 # Plain text → raw G-code/GRBL passthrough (as the mobile app does).
+                # Say so when it cannot arrive: CPU-B discards the line in
+                # silence, so without this the console looks broken rather
+                # than switched off.
+                if not self._grbl_btn.isChecked():
+                    self._append(
+                        f"[GRBL] {text!r} was not sent: passthrough is off, so "
+                        f"CPU-B discards raw lines. Press GRBL to turn it on.",
+                        conn.C_WARN)
+                    self._history_push(text)
+                    self._cmd_input.clear()
+                    return
                 conn.send_raw(text)
             self._history_push(text)
             self._cmd_input.clear()
