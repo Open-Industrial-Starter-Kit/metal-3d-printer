@@ -56,6 +56,16 @@ const unsigned char GRBL_JOG_CANCEL = 0x85;
 
 //GCode
 #define M3 "M3"
+
+// Planner synchronisation. grbl's mc_dwell calls protocol_buffer_synchronize()
+// before it dwells, so the "ok" for this line arrives only once every queued
+// move has physically completed -- unlike an ordinary line, whose "ok" means
+// only that it was accepted into the planner. Used before handing a galvo block
+// to CPU-C, so the mirrors cannot start while the recoater is still moving.
+//
+// P0 rather than a real dwell: the synchronisation is the whole point and the
+// wait itself should be zero.
+#define GRBL_SYNC_BUFFER_COMMAND "G4 P0"
 #define m3 "m3"
 #define M4 "M4"
 #define M5 "M5"

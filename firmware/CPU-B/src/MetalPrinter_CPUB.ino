@@ -191,6 +191,10 @@ bool jobBlockIsGalvo = false;
 // the next stage move must not start underneath them.
 bool galvoScanActive = false;
 
+// An M611 has been read and the stage sync sent; the block streams once grbl
+// acknowledges it. See the M611 branch in handleJob for why this is two steps.
+bool galvoBlockPendingStageSync = false;
+
 // Line assembly for CPU-C's asynchronous pushes (events), filled by
 // readFromCPUC. The transfer path uses waitForCPUCLine instead, because it runs
 // with the main loop blocked.
@@ -1669,6 +1673,7 @@ void stopJobWithReset() {
   serialManager.CPUCSerialPrintln("{\"type\":\"command\",\"commandType\":\"abortLayer\"}");
   serialManager.CPUCSerialPrintln("{\"type\":\"command\",\"commandType\":\"clearLayer\"}");
   galvoScanActive = false;
+  galvoBlockPendingStageSync = false;
 
   isJobRunning = false;
   isDryRunActive = false;
@@ -2376,6 +2381,27 @@ void handleJob(){
   if (galvoScanActive)
     return;
 
+  // The stage has finished and the galvo block can go. Reaching here means the
+  // "ok" for the G4 P0 sent by the M611 branch has arrived, which grbl does not
+  // send until every queued move has physically completed. The file is already
+  // positioned on the first line after the M611, which is where
+  // streamGalvoBlockToCPUC starts reading, so nothing has to be rewound.
+  if (galvoBlockPendingStageSync) {
+
+    galvoBlockPendingStageSync = false;
+
+    if(!streamGalvoBlockToCPUC()) {
+      if(debuggingSettings.debuggingJob) {
+        serialManager.USBSerialPrint(FROM_CPUB);
+        serialManager.USBSerialPrint("Galvo block refused, job stopped: ");
+        serialManager.USBSerialPrintln(cpucReplyLine);
+      }
+      stopJobWithReset();
+    }
+
+    return;
+  }
+
   //here we read the file line by line and send it to GRBL
   arrayUtil.clearCharArray(gcodeLineBuffer, LINE_BUFFER_CHARACTERS);
 
@@ -2426,14 +2452,29 @@ void handleJob(){
         ++jobLineIndex;
         if(debuggingSettings.debuggingJob) { serialManager.USBSerialPrintln("Block: galvo (CPU-C)"); }
 
-        if(!streamGalvoBlockToCPUC()) {
-          if(debuggingSettings.debuggingJob) {
-            serialManager.USBSerialPrint(FROM_CPUB);
-            serialManager.USBSerialPrint("Galvo block refused, job stopped: ");
-            serialManager.USBSerialPrintln(cpucReplyLine);
-          }
-          stopJobWithReset();
-        }
+        // WAIT FOR THE STAGE TO ACTUALLY STOP before the mirrors start.
+        //
+        // The only thing standing between the recoat and the scan used to be
+        // the waitForOk guard, and an "ok" from grbl means the line was ACCEPTED
+        // INTO THE PLANNER, not that it ran. The recoat is a dozen short lines,
+        // so it is queued and acknowledged in milliseconds while taking seconds
+        // to execute -- the recoater throw alone, G53 B-405 at F3000, is about
+        // eight seconds of travel. The scan therefore began while the blade was
+        // still crossing the bed.
+        //
+        // G4 P0 is the synchronisation, not a delay. grbl's mc_dwell calls
+        // protocol_buffer_synchronize() before dwelling, so the "ok" for this
+        // line is only sent once every queued move has physically finished. One
+        // line, no polling, and it reuses the waitForOk machinery that is
+        // already here.
+        //
+        // Polling the status report for Idle instead would race: after the last
+        // "ok" grbl has not necessarily STARTED moving, so a poll in that window
+        // answers Idle for motion that has not begun. Debouncing that would be a
+        // timing guess, and this is not one.
+        serialManager.CPUASerialPrintln(GRBL_SYNC_BUFFER_COMMAND);
+        ++waitForOk;
+        galvoBlockPendingStageSync = true;
 
         return;
       }
