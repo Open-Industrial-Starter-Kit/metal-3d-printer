@@ -615,6 +615,10 @@ class Connection(QObject):
     #: CPU-C's galvo power relays (K6/K7, the +/-15 V to the scan head) came up
     #: or went down. True/False, or None while CPU-C has not answered yet.
     galvo_power_changed       = Signal(object)
+    #: CPU-C's fiber-laser power state, as (powered, sequence_step). ``powered``
+    #: is True once all three relays are closed, False once all three are open,
+    #: and None in between -- which is also while a sequence is stepping.
+    laser_power_changed       = Signal(object, int)
     #: CPU-C's commanded mirror position, in mm of scan field: (x, y).
     galvo_position_changed    = Signal(float, float)
     # A job ran to its end: (fileName, run seconds). Not emitted for a job the
@@ -648,6 +652,8 @@ class Connection(QObject):
         self._homing: bool = False
         #: Last galvoPower CPU-C reported; None until it answers.
         self._galvo_power: bool | None = None
+        self._laser_power: bool | None = None
+        self._laser_seq: int = 0
         #: CPU-C's last reported mirror position (mm of field).
         self._galvo_pos: tuple[float, float] = (0.0, 0.0)
 
@@ -763,6 +769,34 @@ class Connection(QObject):
             self._galvo_power = on
             self.galvo_power_changed.emit(on)
         self.request_galvo_status()
+
+    def set_laser_power(self, on: bool) -> None:
+        """Run CPU-C's fiber-laser power sequence, up or down.
+
+        Not three relay commands sent from here. The RFL-C200A wants interlock,
+        then main power, then remote on, with settling between -- and a host
+        that goes away mid-way would leave the laser half-powered, which is
+        exactly the state nobody can reason about. CPU-C owns the sequence and
+        steps it from its own loop; this asks for a direction and watches.
+
+        The beam cannot come on as a result. Every step of the sequence forces
+        the PWM power setpoint to zero and the MOD+ gate low, so what this
+        energises is the laser's supply, not its emission.
+        """
+        self.cpuc({"type": "command", "commandType": "setLaserPower",
+                   "value": bool(on)})
+        self.request_galvo_status()
+
+    @property
+    def laser_power(self) -> bool | None:
+        """True when all three relays are closed, False when all three are
+        open, None part-way -- which includes while a sequence is stepping."""
+        return self._laser_power
+
+    @property
+    def laser_sequence(self) -> int:
+        """0 when idle, otherwise the step CPU-C is on."""
+        return self._laser_seq
 
     def request_galvo_status(self, silent: bool = False) -> None:
         """Ask CPU-C for its status. The periodic poll passes silent=True so a
@@ -1508,6 +1542,19 @@ class Connection(QObject):
             if state != self._galvo_power:
                 self._galvo_power = state
                 self.galvo_power_changed.emit(state)
+        if "laserInterlock" in p:
+            relays = (bool(p.get("laserInterlock")),
+                      bool(p.get("laserMainPower")),
+                      bool(p.get("laserRemoteOn")))
+            # None for any half-way state, not just while stepping: a relay
+            # closed by hand leaves the laser in a condition no button should
+            # claim is simply "on" or "off".
+            powered = True if all(relays) else (False if not any(relays) else None)
+            seq = int(p.get("laserSequence") or 0)
+            if (powered, seq) != (self._laser_power, self._laser_seq):
+                self._laser_power, self._laser_seq = powered, seq
+                self.laser_power_changed.emit(powered, seq)
+
         if "galvoX" in p and "galvoY" in p:
             try:
                 gx, gy = float(p["galvoX"]), float(p["galvoY"])

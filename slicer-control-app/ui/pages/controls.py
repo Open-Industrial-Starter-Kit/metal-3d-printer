@@ -913,6 +913,16 @@ class ControlsPage(QWidget):
         # toggle rather than a momentary action: the head stays powered across
         # a whole build, and the state is shown in the right panel.
         move_grid.addWidget(_btn("galvo", None, "Galvo power", checkable=True), 1, 2)
+        # Fiber-laser power. Runs CPU-C's power-up/down SEQUENCE rather than a
+        # relay: the RFL-C200A wants interlock, then main power, then remote
+        # on, with settling between, and the reverse coming down. CPU-C owns
+        # the ordering so a host that goes away mid-way cannot leave the laser
+        # half-powered.
+        #
+        # This energises the laser's supply. It cannot make it emit: every step
+        # of the sequence forces the PWM setpoint to zero and the MOD+ gate
+        # low, and Laser_EN on the DB25 is not driven at all.
+        move_grid.addWidget(_btn("fiber", None, "Fiber laser", checkable=True), 1, 3)
         move_grid.setColumnStretch(7, 1)
 
         jog_lay.addLayout(move_grid)
@@ -1104,6 +1114,8 @@ class ControlsPage(QWidget):
         b["type_coord"].clicked.connect(self._on_type_coordinates)
         b["galvo"].clicked.connect(self._on_galvo)
         conn.galvo_power_changed.connect(self._on_galvo_power)
+        b["fiber"].clicked.connect(self._on_fiber)
+        conn.laser_power_changed.connect(self._on_laser_power)
         conn.request_galvo_status(silent=True)
 
         # Reflect machine flags back into the toggles (dry run)
@@ -1161,6 +1173,41 @@ class ControlsPage(QWidget):
         b.blockSignals(True)
         b.setChecked(bool(self._conn.galvo_power))
         b.blockSignals(False)
+
+    def _on_fiber(self) -> None:
+        """Run the fiber laser's power sequence, in whichever direction is left.
+
+        From a part-way state -- None, which a hand-driven relay can produce --
+        the safe direction is down, so that is what it asks for. Powering up
+        from an unknown relay state would start the sequence somewhere other
+        than its beginning.
+        """
+        conn = self._conn
+        if conn is None:
+            return
+        conn.set_laser_power(conn.laser_power is False)
+        self._sync_fiber_btn()
+
+    def _on_laser_power(self, _powered, _step) -> None:
+        self._sync_fiber_btn()
+
+    def _sync_fiber_btn(self) -> None:
+        b = self._bottom_btns.get("fiber")
+        if b is None or self._conn is None:
+            return
+        powered, step = self._conn.laser_power, self._conn.laser_sequence
+        b.blockSignals(True)
+        b.setChecked(powered is True)
+        b.blockSignals(False)
+        # The sequence takes seconds, and a button that looks idle through it
+        # invites a second press -- which CPU-C answers with "busy".
+        if step:
+            b.setToolTip(f"Fiber laser: power sequence running (step {step} of 3)")
+        elif powered is None:
+            b.setToolTip("Fiber laser: relays part-way — press to power down")
+        else:
+            b.setToolTip("Fiber laser: powered" if powered
+                         else "Fiber laser: off")
 
     def _on_goto_xy0(self) -> None:
         conn = self._conn
@@ -1225,6 +1272,10 @@ class ControlsPage(QWidget):
         # Galvo power only needs the link: it drives relays on CPU-C and does
         # not move the gantry, so a running job is no reason to refuse it.
         b["galvo"].setEnabled(connected)
+        # Disabled while a sequence steps, so the second press that CPU-C would
+        # refuse as "busy" cannot be made in the first place.
+        b["fiber"].setEnabled(connected and not self._conn.laser_sequence
+                              if self._conn else False)
 
         # Toolbar actions.
         a = self._action_btns

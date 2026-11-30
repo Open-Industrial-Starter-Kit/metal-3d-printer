@@ -709,6 +709,81 @@ int main() {
             //     }
             }
 
+            //[2026-11-30] Fiber-laser power sequencer.
+            //
+            // The RFL-C200A wants its relays in a definite order -- interlock closed, then
+            // main power, then remote on -- with settling between, and the reverse coming
+            // down so the interlock is never what interrupts a running supply. The three
+            // relays stay individually addressable for bring-up; this is the sequence for
+            // normal use.
+            //
+            // Stepped from the loop rather than slept through in the command handler. The
+            // sequence lasts seconds, and blocking here would stall the JSON API for its
+            // whole duration -- including whatever asked it to stop.
+            //
+            // NOTHING HERE EVER EMITS. Every step forces the beam outputs safe first: PWM
+            // power to zero and the MOD+ gate low. Powering the laser up is not arming it,
+            // and this cannot do the second. Laser_EN on the DB25 is not driven at all.
+            {
+                static absolute_time_t seq_due;
+
+                if (api_state.laser_seq_request != 0 && api_state.laser_seq_step == 0) {
+                    api_state.laser_seq_up      = (api_state.laser_seq_request > 0);
+                    api_state.laser_seq_step    = 1;
+                    api_state.laser_seq_request = 0;
+                    seq_due = get_absolute_time();          // first step runs at once
+                }
+
+                if (api_state.laser_seq_step != 0 &&
+                    absolute_time_diff_us(get_absolute_time(), seq_due) <= 0) {
+
+                    laser_apply(false, 0.0f);               // every step, not just the first
+
+                    const uint32_t settle_lock = api_state.laser_seq_interlock_ms;
+                    const uint32_t settle_main = api_state.laser_seq_main_ms;
+
+                    if (api_state.laser_seq_up) {
+                        switch (api_state.laser_seq_step) {
+                        case 1:
+                            api_state.laser_interlock = true;
+                            seq_due = make_timeout_time_ms(settle_lock);
+                            api_state.laser_seq_step = 2;
+                            break;
+                        case 2:
+                            api_state.laser_main_power = true;
+                            seq_due = make_timeout_time_ms(settle_main);
+                            api_state.laser_seq_step = 3;
+                            break;
+                        default:
+                            api_state.laser_remote_on = true;
+                            api_state.laser_seq_step = 0;
+                            if (api_state.debugging_base)
+                                printf("CPUC: laser power-up sequence complete\n");
+                            break;
+                        }
+                    } else {
+                        switch (api_state.laser_seq_step) {
+                        case 1:
+                            api_state.laser_remote_on = false;
+                            seq_due = make_timeout_time_ms(settle_main);
+                            api_state.laser_seq_step = 2;
+                            break;
+                        case 2:
+                            api_state.laser_main_power = false;
+                            seq_due = make_timeout_time_ms(settle_lock);
+                            api_state.laser_seq_step = 3;
+                            break;
+                        default:
+                            api_state.laser_interlock = false;
+                            api_state.laser_seq_step = 0;
+                            if (api_state.debugging_base)
+                                printf("CPUC: laser power-down sequence complete\n");
+                            break;
+                        }
+                    }
+                }
+            }
+
             //[2026-11-27] Relays follow the API rather than a 5 s test toggle, so nothing is
             // energised unless something asks. Each is written only when it actually changes.
             if (galvo_power_applied != api_state.galvo_power) {

@@ -8,22 +8,34 @@
 #include "layer.h"
 #include "gcode.h"
 
+// Designated initialisers, not positional ones. This list used to be positional, and
+// inserting two fields into api_state_t silently slid every value after them onto the
+// wrong member -- it surfaced only as a narrowing warning on an unrelated line. Naming
+// each one means a future field cannot do that, and an omitted member is value
+// initialised, which is false/0 and is what every relay here wants anyway.
 api_state_t api_state = {
-    /* debugging_base       */ false,
-    /* enable_json_response */ true,
-    /* galvo_streaming      */ false,   // nothing sweeps at boot; the built-in test
-                                        // rectangle is opt-in via setGalvoStreaming
-    /* galvo_power          */ false,   // every relay is open at boot and
-    /* laser_interlock      */ false,   // only closes when something asks,
-    /* laser_main_power     */ false,   // so nothing is energised by merely
-    /* laser_remote_on      */ false,   // powering the board
-    /* galvo_position_pending */ false,
-    /* galvo_position_x_mm  */ 0.0,
-    /* galvo_position_y_mm  */ 0.0,
-    /* galvo_max_x_mm       */ 0.0,     // main() fills these in at startup
-    /* galvo_max_y_mm       */ 0.0,
-    /* num_points           */ 0,
-    /* shape                */ 1,
+    .debugging_base         = false,
+    .enable_json_response   = true,
+    .galvo_streaming        = false,   // nothing sweeps at boot; the built-in test
+                                       // rectangle is opt-in via setGalvoStreaming
+    .galvo_power            = false,   // every relay is open at boot and
+    .laser_interlock        = false,   // only closes when something asks,
+    .laser_main_power       = false,   // so nothing is energised by merely
+    .laser_remote_on        = false,   // powering the board
+
+    .laser_seq_request      = 0,       // no sequence pending
+    .laser_seq_interlock_ms = 1000,    // json_api_init() restates these; see the note
+    .laser_seq_main_ms      = 5000,    // there on why they are deliberately generous
+    .laser_seq_step         = 0,
+    .laser_seq_up           = false,
+
+    .galvo_position_pending = false,
+    .galvo_position_x_mm    = 0.0,
+    .galvo_position_y_mm    = 0.0,
+    .galvo_max_x_mm         = 0.0,     // main() fills these in at startup
+    .galvo_max_y_mm         = 0.0,
+    .num_points             = 0,
+    .shape                  = 1,
 };
 
 static api_write_fn s_write[API_SRC_COUNT] = { NULL, NULL };
@@ -208,6 +220,7 @@ static void handle_get(api_source_t src, const char *json)
                  "\"result\":\"success\",\"firmwareVersion\":\"%s\","
                  "\"galvoStreaming\":%s,\"galvoPower\":%s,"
                  "\"laserInterlock\":%s,\"laserMainPower\":%s,\"laserRemoteOn\":%s,"
+                 "\"laserSequence\":%d,"
                  "\"galvoX\":%.3f,\"galvoY\":%.3f,"
                  "\"shape\":%d,\"numPoints\":%d,\"uptimeMs\":%lu",
                  JSON_API_FIRMWARE_VERSION,
@@ -216,6 +229,7 @@ static void handle_get(api_source_t src, const char *json)
                  api_state.laser_interlock ? "true" : "false",
                  api_state.laser_main_power ? "true" : "false",
                  api_state.laser_remote_on ? "true" : "false",
+                 api_state.laser_seq_step,
                  api_state.galvo_position_x_mm, api_state.galvo_position_y_mm,
                  api_state.shape, api_state.num_points,
                  (unsigned long)to_ms_since_boot(get_absolute_time()));
@@ -340,7 +354,37 @@ static void handle_command(api_source_t src, const char *json)
         }
     }
 
-    if (strcmp(what, "startLayerTransfer") == 0) {
+    if (strcmp(what, "setLaserPower") == 0) {
+
+        // The sequence, not the individual relays. See laser_seq_* in json_api.h.
+        if (!json_get_bool(json, "value", &value)) { api_fail(src, "missingJsonKey"); return; }
+
+        // Never while the interpreter is running. A sequence takes seconds, and the thing
+        // it drives is the supply feeding the emitter the scan would be modulating.
+        if (gcode_is_running()) { api_fail(src, "busy"); return; }
+
+        // Already stepping: refuse rather than reverse mid-way, which would leave the
+        // relays in an order the laser never sees during a normal start or stop.
+        if (api_state.laser_seq_step != 0) { api_fail(src, "busy"); return; }
+
+        double ms;
+        if (json_get_double(json, "interlockSettleMs", &ms) && ms >= 0 && ms <= 60000)
+            api_state.laser_seq_interlock_ms = (uint32_t)ms;
+        if (json_get_double(json, "mainPowerSettleMs", &ms) && ms >= 0 && ms <= 60000)
+            api_state.laser_seq_main_ms = (uint32_t)ms;
+
+        api_state.laser_seq_request = value ? 1 : -1;
+
+        char seq[160];
+        snprintf(seq, sizeof(seq),
+                 "\"result\":\"success\",\"laserSequence\":\"%s\","
+                 "\"interlockSettleMs\":%lu,\"mainPowerSettleMs\":%lu",
+                 value ? "poweringUp" : "poweringDown",
+                 (unsigned long)api_state.laser_seq_interlock_ms,
+                 (unsigned long)api_state.laser_seq_main_ms);
+        api_send(src, seq);
+
+    } else if (strcmp(what, "startLayerTransfer") == 0) {
 
         double bytes = 0, index = 0;
         if (!json_get_double(json, "bytes", &bytes)) { api_fail(src, "missingJsonKey"); return; }
@@ -514,6 +558,15 @@ void json_api_init(api_write_fn write_usb, api_write_fn write_cpub)
         s_over[i] = false;
         s_line[i][0] = '\0';
     }
+
+    // Settling times for the power sequencer, in ms. DELIBERATELY CONSERVATIVE and not
+    // taken from the RFL-C200A guide, which is not in this repository: waiting longer than
+    // the laser needs costs a few seconds, waiting less than it needs is the failure that
+    // matters. Both are overridable per call (interlockSettleMs / mainPowerSettleMs) so a
+    // value can be tried without a reflash, and should be set from the vendor's figures
+    // once someone has them in front of them.
+    api_state.laser_seq_interlock_ms = 1000;
+    api_state.laser_seq_main_ms      = 5000;
 }
 
 void json_api_feed(api_source_t src, char c)

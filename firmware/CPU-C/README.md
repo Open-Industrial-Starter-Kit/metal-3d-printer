@@ -208,12 +208,47 @@ energises nothing.
 nets on the board, but the scan head needs a symmetric supply and energising +15 V without
 −15 V would feed it an asymmetric one, so the API does not expose the rails individually.
 
-The three laser commands are **individual relay controls, not a power-up sequencer.** The
-Raycus RFL-C200A has a required order — interlock closed first, then main power, then remote
-on, with timing between them documented in the vendor guide and embedded in sheet 6 of the
-schematic. Honouring that order is the caller's job; CPU-C will close any of these relays on
-request, in any order. A sequencer with the interlock and timing enforced belongs in the
-firmware before the laser is ever fired in anger.
+The three laser commands are **individual relay controls**, kept because bring-up needs to
+poke one at a time. For normal use there is now a sequencer: `setLaserPower`.
+
+### `setLaserPower` — the power-up / power-down sequence
+
+```json
+{"type":"command","commandType":"setLaserPower","value":true}
+{"type":"command","commandType":"setLaserPower","value":true,
+ "interlockSettleMs":1000,"mainPowerSettleMs":5000}
+```
+
+Closes the three relays in the order the RFL-C200A requires — interlock, then main power,
+then remote on — and opens them in reverse coming down, so the interlock is never what
+interrupts a running supply.
+
+**It cannot make the laser emit.** Every step forces the beam outputs safe first: the PWM
+power setpoint to zero and the `MOD+` gate low. Powering the laser up is not arming it, and
+this command deliberately cannot do the second. `Laser_EN` (DB25 pin 18) is not driven at
+all by this firmware.
+
+**Stepped from the main loop, not slept through in the handler.** The command returns
+immediately and the sequence runs over the following seconds, so the JSON API stays
+responsive throughout — including to whatever wants to stop it.
+
+- `value` — `true` powers up, `false` powers down. Required.
+- `interlockSettleMs`, `mainPowerSettleMs` — optional, 0..60000, and they persist until
+  changed or until reboot. **The defaults (1000 / 5000) are deliberately conservative and
+  are NOT the vendor's figures**, which are not in this repository: waiting longer than the
+  laser needs costs seconds, waiting less than it needs is the failure that matters. Set
+  them from the RFL-C200A guide once someone has it to hand.
+- Fails `busy` while a sequence is already stepping, and while the G-code interpreter is
+  running — a sequence takes seconds, and what it drives is the supply feeding the emitter
+  a scan would be modulating.
+
+`getStatus` reports `laserSequence`: `0` when idle, otherwise the step in progress.
+
+**Not yet wired: the laser's own status outputs.** The DB25 brings back `Laser_Err` (19),
+`System Is ON` (22), `Power Is ON` (23) and `Laser Is ON` (24), and the board opto-isolates
+all four — see sheet 6 of the schematic. Reading them would turn these fixed dwell times
+into real handshakes, and would let the sequence refuse to proceed on an alarm. Until then
+the sequence is open-loop: it assumes each step worked.
 
 ### Errors
 
