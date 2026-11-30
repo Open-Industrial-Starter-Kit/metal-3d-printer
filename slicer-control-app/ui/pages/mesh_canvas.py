@@ -45,6 +45,13 @@ from PySide6.QtWidgets import QWidget
 
 from ui.scale import px
 
+
+# Native macOS cursor shape on purpose: Qt.SizeAllCursor has no NSCursor
+# equivalent, so Qt registers a synthesised bitmap with the window server and
+# that call segfaults in CoreGraphics, killing the app on right-drag. The long
+# version is in ui/pages/live_preview.py next to PAN_CURSOR.
+PAN_CURSOR = Qt.ClosedHandCursor
+
 _BG_C = QColor("#0B0B0B")           # matches the point view
 _FOV_DEG = 50.0                     # matches the point view
 
@@ -244,7 +251,7 @@ class MeshCanvas(QWidget):
             self.setCursor(QCursor(Qt.ClosedHandCursor))
         elif e.button() == Qt.RightButton:
             self._mode = "pan"
-            self.setCursor(QCursor(Qt.SizeAllCursor))
+            self.setCursor(QCursor(PAN_CURSOR))
 
     def mouseMoveEvent(self, e):
         if self._mode is None:

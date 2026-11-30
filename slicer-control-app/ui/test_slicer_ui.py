@@ -596,6 +596,69 @@ def test_send_emits_the_signal_main_window_listens_for():
     page.shutdown()
 
 
+# ── cursor shapes ────────────────────────────────────────────────────────────
+#
+# Qt cursor shapes that macOS provides as a real NSCursor. libqcocoa calls an
+# NSCursor class method for each of these; for anything else it synthesises a
+# bitmap and registers the image with the window server, and that registration
+# segfaults inside CoreGraphics here -- right-dragging a 3-D view used to take
+# the whole app down. The shape names below are exactly the NSCursor selectors
+# compiled into libqcocoa.dylib, so this list is checkable, not folklore:
+#
+#   strings -a .../plugins/platforms/libqcocoa.dylib | grep -i cursor
+#
+_NATIVE_CURSOR_SHAPES = {
+    "ArrowCursor",          # arrowCursor
+    "IBeamCursor",          # IBeamCursor
+    "CrossCursor",          # crosshairCursor
+    "PointingHandCursor",   # pointingHandCursor
+    "OpenHandCursor",       # openHandCursor
+    "ClosedHandCursor",     # closedHandCursor
+    "SizeHorCursor",        # resizeLeftRightCursor
+    "SizeVerCursor",        # resizeUpDownCursor
+    "SplitHCursor",         # resizeLeftRightCursor
+    "SplitVCursor",         # resizeUpDownCursor
+    "DragCopyCursor",       # dragCopyCursor
+    "DragLinkCursor",       # dragLinkCursor
+    "ForbiddenCursor",      # operationNotAllowedCursor
+    "BusyCursor",           # busyButClickableCursor
+}
+
+_CANVAS_MODULES = ("mesh_canvas", "live_preview", "ply_viewer")
+
+
+@check
+def cursor_shapes_are_native():
+    """No canvas may ask for a cursor macOS has to synthesise.
+
+    Checked against the source rather than by driving the widgets, because the
+    crash only fires when the real pointer is over the widget -- a synthetic
+    QMouseEvent sets the cursor without ever reaching the window server, so a
+    test that clicks cannot see this.
+    """
+    import re
+    here = os.path.dirname(os.path.abspath(__file__))
+    used = {}
+    for name in _CANVAS_MODULES:
+        path = os.path.join(here, "pages", f"{name}.py")
+        body = "".join(
+            ln for ln in open(path).read().splitlines(True)
+            if not ln.lstrip().startswith("#")
+        )
+        for shape in re.findall(r"Qt\.(\w+Cursor)\b", body):
+            used.setdefault(shape, []).append(name)
+    assert used, f"found no cursor shapes in {_CANVAS_MODULES} -- test is blind"
+    bad = {s: m for s, m in used.items() if s not in _NATIVE_CURSOR_SHAPES}
+    assert not bad, (
+        "these cursor shapes have no native NSCursor, so Qt registers a "
+        f"synthesised bitmap and macOS segfaults: {bad}"
+    )
+    for name in _CANVAS_MODULES:
+        mod = __import__(f"ui.pages.{name}", fromlist=[name])
+        assert mod.PAN_CURSOR.name in _NATIVE_CURSOR_SHAPES, \
+            f"{name}.PAN_CURSOR is {mod.PAN_CURSOR.name}"
+
+
 def main():
     global _app
     _app = QApplication.instance() or QApplication([])

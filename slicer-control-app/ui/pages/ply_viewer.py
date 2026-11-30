@@ -44,6 +44,13 @@ from ui.theme import WHITE, TXT
 from ui.scale import fs, px, bind
 from ui import icons
 
+
+# Native macOS cursor shape on purpose: Qt.SizeAllCursor has no NSCursor
+# equivalent, so Qt registers a synthesised bitmap with the window server and
+# that call segfaults in CoreGraphics, killing the app on right-drag. The long
+# version is in ui/pages/live_preview.py next to PAN_CURSOR.
+PAN_CURSOR = Qt.ClosedHandCursor
+
 _BG_C     = QColor("#0B0B0B")          # mobile: renderer.setClearColor(0x0b0b0b)
 _POINT_C  = QColor("#E5C158")          # mobile: PointCloudMaterial color 0xe5c158
 _GRID_C   = QColor("#26262A")
@@ -203,7 +210,7 @@ class PlyCanvas(QWidget):
             self.setCursor(QCursor(Qt.ClosedHandCursor))
         elif e.button() in (Qt.RightButton, Qt.MiddleButton, Qt.LeftButton):
             self._mode = "pan"
-            self.setCursor(QCursor(Qt.SizeAllCursor))
+            self.setCursor(QCursor(PAN_CURSOR))
 
     def mouseMoveEvent(self, e):
         e.accept()

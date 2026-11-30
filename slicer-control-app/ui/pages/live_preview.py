@@ -163,6 +163,30 @@ def _rgb(c: QColor):
 
 
 import re
+
+# The pan cursor. Deliberately a *native* macOS cursor shape and not
+# Qt.SizeAllCursor, which is the obvious choice and crashes the process.
+#
+# libqcocoa maps a Qt cursor shape to an NSCursor class method where one
+# exists -- closedHandCursor, openHandCursor, resizeLeftRightCursor and so on
+# are all compiled in. There is no sizeAll selector, because macOS has no such
+# system cursor, so Qt synthesises the bitmap itself and registers the image
+# with the window server. On this machine that registration segfaults inside
+# CoreGraphics:
+#
+#   mousePressEvent -> QWidget::setCursor -> -[NSCursor set] -> _reallySet
+#     -> SLSRegisterCursorWithImages -> CGContextDrawImage -> SIGSEGV
+#
+# Right-dragging any of the three 3-D views took the whole app down with it,
+# while left-dragging was fine -- the orbit branch asks for ClosedHandCursor,
+# which is native and never reaches the image path. It only fires when the real
+# pointer is over the widget, so synthetic QMouseEvents do not reproduce it.
+#
+# Both gestures therefore show a closed hand. The lost orbit/pan distinction is
+# a smaller loss than the crash, and any shape that would restore it
+# (SizeAllCursor, the diagonal resize shapes) goes down the same bitmap path.
+PAN_CURSOR = Qt.ClosedHandCursor
+
 _WORD_RE = re.compile(r"([GXYZIJFA])\s*(-?\d+\.?\d*)", re.IGNORECASE)
 
 # A rotary move sweeping more than this many degrees is subdivided, so the
@@ -722,7 +746,7 @@ class Gcode3DCanvas(QWidget):
             self.setCursor(QCursor(Qt.ClosedHandCursor))
         elif e.button() in (Qt.RightButton, Qt.MiddleButton, Qt.LeftButton):
             self._mode = "pan"
-            self.setCursor(QCursor(Qt.SizeAllCursor))
+            self.setCursor(QCursor(PAN_CURSOR))
 
     def mouseMoveEvent(self, e):
         e.accept()
