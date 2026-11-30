@@ -443,7 +443,18 @@ _REPLY_KEYS = {
     "getOpenedFileBounds": {"fileMinXmm", "fileMaxXmm", "fileMinYmm",
                             "fileMaxYmm"},
     "getDebuggingSettings": {"debuggingBase"},
+    # CPU-C's own status getter. Polled every couple of seconds, so it belongs
+    # in _POLLED_GETS below as well -- its reply must never claim a pending
+    # request that it cannot be the answer to.
+    "getStatus": {"galvoStreaming", "uptimeMs"},
 }
+
+#: What marks a CPU-C reply as the background status poll rather than something
+#: worth reading. getStatus is the only CPU-C reply carrying both of these;
+#: layerComplete and programComplete are tagged with "event" and carry the
+#: speeds instead, and command acks carry neither. Requiring both keys, and no
+#: "event", keeps every CPU-C line that says something out of the filter.
+_CPUC_STATUS_KEYS = frozenset({"galvoStreaming", "uptimeMs"})
 
 #: The getters the app polls in the background. Their replies are the only ones
 #: that turn up unasked-for, so they are also the only ones that must be
@@ -452,7 +463,8 @@ _REPLY_KEYS = {
 #: unless what arrived is visibly one of these.
 _POLLED_GETS = ("status", "positions", "currentFeedRate",
                 "getFeedRateOverride",
-                "jobProgress", "fileList", "openedGcodeFileName")
+                "jobProgress", "fileList", "openedGcodeFileName",
+                "getStatus")
 _POLLED_REPLY_KEYS = tuple(_REPLY_KEYS[g] for g in _POLLED_GETS)
 
 
@@ -1525,6 +1537,14 @@ class Connection(QObject):
         # info as if it were CPU-B's.
         if isinstance(p, dict) and p.get("from") == "cpuc":
             self._route_cpuc(p)
+            # The galvo status poll runs every couple of seconds and its reply
+            # is twelve fields long. request_galvo_status(silent=True) kept the
+            # REQUEST out of the log but nothing kept out the ANSWER, so the
+            # console scrolled past anything the operator typed. Hidden like
+            # the other polled getters -- and shown, like them, when it answers
+            # something the user sent by hand.
+            if "event" not in p and _CPUC_STATUS_KEYS.issubset(p.keys()):
+                return self._echo_if_asked(p, "[CPU-C]", rx_color)
             self.log_received.emit(f"[CPU-C] {line}", rx_color)
             return
         if p is None:
