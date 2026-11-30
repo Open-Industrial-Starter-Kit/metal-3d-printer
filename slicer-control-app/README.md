@@ -91,6 +91,19 @@ preview and job summary (`ui/pages/live_preview.py`, `ui/job_summary.py`): it re
 header and wraps a toolpath onto a bar. That is dormant file-format handling, not control,
 and unpicking it would mean refactoring a working 3-D renderer for no gain.
 
+**Fiber laser power** is a sequence, not a switch. The **Fiber laser** button in Controls
+asks CPU-C to close the RFL-C200A's relays in the order it requires -- interlock, then main
+power, then remote on -- and to open them in reverse coming down. The relays are
+electromechanical (SRD/HK4100 class), so each step is an audible click, and with the default
+settle times the three are spread over about six seconds. The right panel names the step in
+progress for that reason: a label that only changed at the end would look like the button
+had done nothing while the machine was clearly clicking.
+
+It cannot make the laser emit. Every step forces the beam outputs safe first -- PWM setpoint
+to zero, MOD+ gate low -- and `Laser_EN` is not driven at all, so the *enable* step that
+would arm the laser is deliberately not part of this sequence. It is refused while a job is
+running, and a second press mid-sequence is refused as `busy`.
+
 **The A axis** (powder reservoir on this machine) now shows its position in the right panel
 permanently — it used to appear only in Rotary Mode. Neither A nor B has a jog control; the
 jog pad is X/Y/Z only.

@@ -1554,6 +1554,13 @@ class Connection(QObject):
             if (powered, seq) != (self._laser_power, self._laser_seq):
                 self._laser_power, self._laser_seq = powered, seq
                 self.laser_power_changed.emit(powered, seq)
+            if seq:
+                # Follow a running sequence closely. The background poll runs
+                # every couple of seconds and the first step lasts one, so the
+                # display would jump from OFF to "main power" and never show
+                # the interlock closing -- while the operator hears the relay.
+                # Only while a sequence is live, so this adds no idle traffic.
+                QTimer.singleShot(400, lambda: self.request_galvo_status(silent=True))
 
         if "galvoX" in p and "galvoY" in p:
             try:

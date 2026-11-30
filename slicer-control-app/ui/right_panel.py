@@ -57,6 +57,14 @@ class RightPanel(QFrame):
         self._galvo_lbl.setAlignment(Qt.AlignCenter)
         self._lay.addWidget(self._galvo_lbl)
 
+        # Fiber laser, same reasoning as the galvo line above: relays on CPU-C,
+        # not a GRBL state. It names the step while the sequence runs, because
+        # the relays close seconds apart and a label that only said OFF until
+        # the last one shut would look like the button had done nothing.
+        self._fiber_lbl = QLabel("Fiber —")
+        self._fiber_lbl.setAlignment(Qt.AlignCenter)
+        self._lay.addWidget(self._fiber_lbl)
+
         # ── Coordinates ─────────────────────────────────────────────────────
         coords = QFrame()
         coords.setStyleSheet(TRANSPARENT_NO_BORDER)
@@ -155,6 +163,7 @@ class RightPanel(QFrame):
 
         self.status_frame.setFixedHeight(px(110))
         self._galvo_lbl.setFont(font(11, bold=True))
+        self._fiber_lbl.setFont(font(11, bold=True))
         self._refresh_galvo()
         self._status_lay.setSpacing(px(4))
         self._status_lay.setContentsMargins(px(8), px(8), px(8), px(8))
@@ -199,6 +208,7 @@ class RightPanel(QFrame):
         # the new scale — all set colours that lbl()/set_status re-apply on
         # rescale.
         self.set_status(self._status_key)
+        self._refresh_fiber()
 
     def set_galvo_position(self, x: float, y: float) -> None:
         """CPU-C's commanded mirror position, in mm of scan field."""
@@ -209,6 +219,40 @@ class RightPanel(QFrame):
         """Show CPU-C's galvo power: True, False, or None for not yet known."""
         self._galvo_power = state
         self._refresh_galvo()
+
+    def set_laser_power(self, powered, step=0) -> None:
+        """Show the fiber laser's power state and, mid-sequence, which step.
+
+        ``powered`` is True with all three relays closed, False with all three
+        open, and None part-way -- which a hand-driven relay can also produce,
+        not just a running sequence.
+        """
+        self._laser_power, self._laser_step = powered, int(step or 0)
+        self._refresh_fiber()
+
+    #: What each step of the power-up sequence has just done. Named rather than
+    #: numbered because "step 2 of 3" tells an operator nothing about what to
+    #: listen for, and these relays are audible -- SRD/HK4100 class, one click
+    #: each. Power-down runs the same steps in reverse.
+    _FIBER_STEPS = {1: "interlock", 2: "main power", 3: "remote on"}
+
+    def _refresh_fiber(self) -> None:
+        powered = getattr(self, "_laser_power", None)
+        step = getattr(self, "_laser_step", 0)
+        if step:
+            what = self._FIBER_STEPS.get(step, "")
+            self._fiber_lbl.setText(f"Fiber  {what} …")
+            colour = "#B26A00"                 # in motion, neither on nor off
+        elif powered is None:
+            self._fiber_lbl.setText("Fiber  —")
+            colour = TXT3
+        elif powered:
+            self._fiber_lbl.setText("Fiber  ON")
+            colour = "#2E7D32"
+        else:
+            self._fiber_lbl.setText("Fiber  OFF")
+            colour = TXT
+        self._fiber_lbl.setStyleSheet(f"color: {colour}; background: transparent;")
 
     def _refresh_galvo(self) -> None:
         state = getattr(self, "_galvo_power", None)
@@ -273,6 +317,8 @@ class RightPanel(QFrame):
         conn.feed_rate_changed.connect(lambda v: self._feed_lbl.setText(str(v)))
         conn.galvo_power_changed.connect(self.set_galvo_power)
         self.set_galvo_power(conn.galvo_power)
+        conn.laser_power_changed.connect(self.set_laser_power)
+        self.set_laser_power(conn.laser_power, conn.laser_sequence)
         conn.galvo_position_changed.connect(self.set_galvo_position)
         self.set_galvo_position(*conn.galvo_position)
         # Work-zero an axis (set the job/work coordinate origin) — these are
