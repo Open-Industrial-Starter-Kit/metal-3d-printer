@@ -465,8 +465,14 @@ class SettingsForm(QScrollArea):
 
         Reading only the built controls would silently drop the defaults of
         every unopened group, which is most of them.
+
+        It starts from ``form_defaults()`` and not ``schema.defaults()``, which
+        matters now that every section opens collapsed: with no control built,
+        the two differ by exactly the ``_OVERRIDES`` -- so the engine would have
+        been handed OLOS's inherited 1 mm layer height instead of the 0.05 mm
+        the form reports, for any part sliced without opening Layer Settings.
         """
-        out = schema.defaults()
+        out = form_defaults()
         for g in self._groups.values():
             out.update(g.values())
         return out

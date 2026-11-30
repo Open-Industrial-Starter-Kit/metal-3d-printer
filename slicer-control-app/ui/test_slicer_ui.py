@@ -175,6 +175,21 @@ def test_optional_fields_round_trip_as_none():
 
 
 @check
+def test_a_form_with_nothing_opened_still_reports_its_own_defaults():
+    """Every section now opens collapsed, so a part can be sliced without a
+    single control ever being built. values() must still be what the form says
+    it is -- it starts from form_defaults(), not schema.defaults(), and the two
+    differ by exactly the overrides. Reading the schema's would have handed the
+    engine OLOS's inherited 1 mm layer height for any part sliced without
+    opening Layer Settings."""
+    from ui.slicer_form import SettingsForm, form_defaults
+    form = SettingsForm()
+    assert not any(g._built for g in form._groups.values()), "a group was built"
+    assert form.values() == form_defaults()
+    assert form.values()["layer_height"] == params.LAYER_HEIGHT_MM_TYPICAL
+
+
+@check
 def test_form_values_satisfy_the_engine():
     from ui.slicer_form import SettingsForm
     class MS:
