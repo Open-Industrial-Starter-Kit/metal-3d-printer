@@ -1784,6 +1784,24 @@ void pauseJobInternal(bool rampFeedFirst) {
   // The old CPUB pause sequence (feed-drop + deferred 0x9E) is kept below, disabled (#if 0).
   (void)rampFeedFirst;
   serialManager.CPUASerialWrite(static_cast<byte>(GRBL_SAFETY_DOOR));
+
+  // Pause the MIRRORS too. Everything above is grblHAL: a safety-door park that stops
+  // the spindle and lifts Z. On a routed job that leaves CPU-C scanning -- it holds the
+  // whole block in PSRAM and runs it without further instruction -- so Pause stopped the
+  // gantry and the galvo carried on. On a galvo-only file (no M610 anywhere) there is no
+  // gantry motion to hold at all, so Pause did visibly nothing.
+  //
+  // CPU-C stops at the end of the move in progress, not instantly, and answers with
+  // scanPaused rather than layerComplete -- the latter is what tells CPU-B to recoat.
+  //
+  // NOT YET WORKING END TO END: traced on hardware, galvoScanActive reads false here
+  // while CPU-C is demonstrably scanning, so the command is never sent. CPU-C's half is
+  // verified good -- asked directly it pauses, holds scanPos and resumes. The fix is
+  // probably to drop the guard, as stopJobWithReset() already sends abortLayer
+  // unconditionally and works.
+  if(galvoScanActive)
+    serialManager.CPUCSerialPrintln("{\"type\":\"command\",\"commandType\":\"pauseLayer\"}");
+
   currentMachineState = HOLD;     // snappy UI; grbl reports Door, masked to Hold on parse
   isJobPaused = true;
   isResuming = false;             // a new pause supersedes any in-progress resume
@@ -4776,6 +4794,12 @@ void handleJsonCommand(){
   // is disabled below.
   serialManager.CPUASerialWrite(GRBL_RESUME);
 
+  // ...and the mirrors, which pauseJobInternal stopped at a move boundary. resumeLayer is
+  // the same command the recoat path uses after an M600; on CPU-C it simply puts the
+  // interpreter back to running from the byte it stopped on, so the two uses cannot
+  // disagree about where to carry on from.
+  if(galvoScanActive)
+    serialManager.CPUCSerialPrintln("{\"type\":\"command\",\"commandType\":\"resumeLayer\"}");
 
   isJobPaused = false;
   isResuming = true;  // grblHAL now ramps the spindle + descends Z; cleared when it reaches Run

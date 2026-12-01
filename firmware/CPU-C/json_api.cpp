@@ -483,6 +483,16 @@ static void handle_command(api_source_t src, const char *json)
 
         api_ok_warn(src, api_state.galvo_power ? NULL : "galvoPowerOff");
 
+    } else if (strcmp(what, "pauseLayer") == 0) {
+
+        // Only meaningful while actually scanning. The layer is NOT marked paused
+        // here: the interpreter finishes the move it is in first, and the main loop
+        // marks it when that lands (see GCODE_PAUSED in run_gcode_frames). Marking
+        // it now would report "paused" while the beam was still drawing.
+        if (layer_get_state() != LAYER_SCANNING) { api_fail(src, "layerNotScanning"); return; }
+        gcode_pause();
+        api_ok(src);
+
     } else if (strcmp(what, "resumeLayer") == 0) {
 
         const char *rerr = "layerNotScanning";

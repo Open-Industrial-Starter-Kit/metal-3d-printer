@@ -145,6 +145,7 @@ CPU-C's command set, so the two can be extended independently.
 | `{"type":"command","commandType":"startLayerTransfer","bytes":19,"layer":7}` | `bytesRemaining` |
 | `{"type":"command","commandType":"clearLayer"}` | `"result":"success"` |
 | `{"type":"command","commandType":"startLayer"}` | `"result":"success"` |
+| `{"type":"command","commandType":"pauseLayer"}` | `"result":"success"`, or `layerNotScanning` |
 | `{"type":"command","commandType":"resumeLayer"}` | `"result":"success"` |
 | `{"type":"command","commandType":"abortLayer"}` | `"result":"success"` |
 
@@ -416,6 +417,38 @@ At the end of the buffer the layer is marked `done` and:
 `abortLayer` stops immediately, gates the beam off and marks the layer `done` so it can be
 replaced. `getLayerInfo` gains `running` and `scanPos`, the interpreter's byte offset into
 the buffer, for progress.
+
+### `pauseLayer` — holding a scan
+
+```json
+{"target":"cpuc","type":"command","commandType":"pauseLayer"}
+{"target":"cpuc","type":"command","commandType":"resumeLayer"}
+```
+
+**It stops at the end of the move in progress, not where it was asked.** A scan cannot
+be halted mid-stroke and restarted cleanly: the mirrors would hold a stationary position
+part way along a line, and the resume would re-light the beam from standstill, putting a
+second dose of energy on the spot it stopped on. Deferring to the next move boundary costs
+at most one move — about 45 ms on the longest hatch stroke, far less on a chord — and lands
+the pause where the beam is already gated off between moves.
+
+The reply is immediate; the pause itself lands a move later and announces itself:
+
+```json
+{"from":"cpuc","event":"scanPaused","layer":0,"byteOffset":138204, ...}
+```
+
+**`scanPaused`, not `layerComplete`, and the difference matters.** CPU-B treats
+`layerComplete` as *the scan is off the bed, recoat now* — reporting a pause that way would
+sweep the blade across a half-finished layer. Nothing downstream recoats on `scanPaused`,
+and `galvoScanActive` stays set on CPU-B so a later resume still reaches the block.
+
+The layer goes to `paused`, the same state an `M600` leaves it in, so `resumeLayer` serves
+both: it puts the interpreter back to running from the byte it stopped on. `clearLayer` is
+refused while paused — the rest of the buffer is still to be read.
+
+Fails `layerNotScanning` if nothing is running, which is harmless: CPU-B sends it whenever
+a block is out with CPU-C rather than tracking precisely whether the mirrors are mid scan.
 
 ### Speeds
 

@@ -45,6 +45,7 @@
 typedef enum {
     GCODE_POINT = 0,   // a position was produced
     GCODE_LAYER_END,   // hit the layer boundary; caller should recoat, then gcode_resume()
+    GCODE_PAUSED,      // gcode_pause() was honoured; gcode_resume() continues
     GCODE_DONE,        // end of buffer
     GCODE_ERROR        // malformed beyond recovery
 } gcode_status_t;
@@ -89,6 +90,19 @@ void gcode_start(void);
 void gcode_set_position(float x_mm, float y_mm);
 
 // Continue past a GCODE_LAYER_END.
+// Stop at the END of the move in progress, not immediately.
+//
+// A scan cannot be stopped mid-stroke and restarted cleanly: the mirrors would
+// hold a stationary position with the beam still part way along a line, and the
+// resume would re-light it from standstill, putting a second dose of energy on
+// the spot it stopped on. Deferring to the next move boundary costs at most one
+// move -- about 45 ms on the longest hatch stroke here, far less on a chord --
+// and lands the pause where the beam is already gated off between moves.
+//
+// Returns through gcode_next_point() as GCODE_PAUSED, which is deliberately NOT
+// GCODE_DONE: the caller reports programComplete on DONE, and a pause reported
+// as a finished program would have CPU-B tear the job down.
+void gcode_pause(void);
 void gcode_resume(void);
 
 void gcode_abort(void);

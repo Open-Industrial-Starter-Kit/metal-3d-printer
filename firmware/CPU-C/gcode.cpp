@@ -39,6 +39,10 @@ static bool     s_move_marks; // this move fires the laser (G1 with M3 in force)
 // --- holds: settle time expressed in frames, emitted as repeats of the same position ------
 static uint16_t s_hold;
 
+// --- a pause asked for, not yet taken ----------------------------------------------------
+// Honoured at the next move boundary rather than where it was asked. See gcode_pause().
+static bool     s_pause_pending;
+
 // --- layer reporting ---------------------------------------------------------------------
 static uint32_t s_layer;
 static float    s_layer_z;
@@ -59,6 +63,7 @@ static void reset_modal(void)
     s_move_marks = false;
     s_layer   = 0;
     s_layer_z = 0.0f;
+    s_pause_pending = false;
 }
 
 void gcode_load(const char *text, size_t len)
@@ -72,8 +77,13 @@ void gcode_start(void)  { s_pos = 0; reset_modal(); s_running = (s_buf && s_len)
 // Only the interpreter's belief about the current position. No frame is emitted and
 // the mirrors do not move; the next G0 simply starts its interpolation from here.
 void gcode_set_position(float x_mm, float y_mm) { s_x = x_mm; s_y = y_mm; }
-void gcode_resume(void) { if (s_buf && s_pos < s_len) s_running = true; }
-void gcode_abort(void)  { s_running = false; s_in_move = false; s_hold = 0; }
+void gcode_pause(void)  { if (s_running) s_pause_pending = true; }
+
+// Clears any pause that was asked for and never taken: resuming a run that is
+// carrying a pending pause would stop again at the very next move, which looks
+// exactly like a resume that did not work.
+void gcode_resume(void) { s_pause_pending = false; if (s_buf && s_pos < s_len) s_running = true; }
+void gcode_abort(void)  { s_running = false; s_in_move = false; s_hold = 0; s_pause_pending = false; }
 bool gcode_is_running(void) { return s_running; }
 
 size_t   gcode_byte_offset(void)      { return s_pos; }
@@ -181,7 +191,15 @@ gcode_status_t gcode_next_point(gcode_point_t *out)
             return GCODE_POINT;
         }
 
-        // 3. need another line
+        // 3. a pause was asked for and this is a move boundary -- the hold has run out and
+        //    no move is in progress, so the beam is already off and the mirrors are settled.
+        if (s_pause_pending) {
+            s_pause_pending = false;
+            s_running = false;
+            return GCODE_PAUSED;
+        }
+
+        // 4. need another line
         const char *ls, *le;
         if (!next_line(&ls, &le)) { s_running = false; return GCODE_DONE; }
 

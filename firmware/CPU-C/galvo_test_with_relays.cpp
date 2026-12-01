@@ -326,6 +326,14 @@ static void run_gcode_frames(PIO pio, uint sm_x, uint sm_y)
                      "\"event\":\"layerComplete\",\"layer\":%u,\"z\":%.3f%s",
                      (unsigned)gcode_layer_index(), (double)gcode_layer_thickness_mm(),
                      speeds);
+        } else if (st == GCODE_PAUSED) {
+            // Same buffer state as a layer boundary -- partly consumed, resumable --
+            // but a DIFFERENT event, because nothing downstream should recoat. CPU-B
+            // treats layerComplete as "the scan is off the bed, sweep now".
+            layer_mark_paused();
+            snprintf(body, sizeof(body),
+                     "\"event\":\"scanPaused\",\"layer\":%u,\"byteOffset\":%u%s",
+                     (unsigned)gcode_layer_index(), (unsigned)gcode_byte_offset(), speeds);
         } else {
             layer_mark_done();
             snprintf(body, sizeof(body), "\"event\":\"programComplete\",\"layer\":%u%s",
