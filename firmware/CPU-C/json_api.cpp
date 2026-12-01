@@ -631,6 +631,20 @@ void json_api_feed(api_source_t src, char c)
         return;
     }
 
+    // Line noise cannot be allowed to manufacture a message. A stray NUL is the
+    // one that bit: it is neither '\n' nor '\r', so it was stored as a character,
+    // and the next newline then dispatched a line whose first byte was '\0' --
+    // reported as {"error":"unknownJsonType","gotLen":0,"got":""}, which looks
+    // like a real message arriving empty rather than like a dropped byte. It
+    // appears at CPU-C boot and on reconnects, exactly where a UART settles.
+    //
+    // No control character carries meaning in this protocol: the envelope is
+    // printable JSON on one line, and '\n'/'\r' are already handled above. So
+    // they are dropped rather than buffered, and a line made only of noise now
+    // ends up empty and is ignored by the guard above instead of being parsed.
+    if ((unsigned char)c < 0x20)
+        return;
+
     if (s_len[src] + 1 >= JSON_API_LINE_CHARS) {
         s_over[src] = true;                 // keep draining until the line ends
         return;
