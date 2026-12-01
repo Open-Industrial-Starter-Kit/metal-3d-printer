@@ -1791,11 +1791,14 @@ void pauseJobInternal(bool rampFeedFirst) {
   // gantry and the galvo carried on. On a galvo-only file (no M610 anywhere) there is no
   // gantry motion to hold at all, so Pause did visibly nothing.
   //
-  // Sent whenever a block is out with CPU-C rather than only when we believe it is mid
-  // scan: pauseLayer is refused harmlessly ("layerNotScanning") if it is not.
-  //
   // CPU-C stops at the end of the move in progress, not instantly, and answers with
   // scanPaused rather than layerComplete -- the latter is what tells CPU-B to recoat.
+  //
+  // NOT YET WORKING END TO END. Traced on the bench: galvoScanActive reads false here
+  // while CPU-C is demonstrably scanning, so this line never runs and no pauseLayer is
+  // sent. CPU-C's half is verified good -- asked directly it pauses, holds scanPos and
+  // resumes on command. Note that stopJobWithReset() sends abortLayer UNCONDITIONALLY
+  // and does work, which is the obvious thing to try here.
   if(galvoScanActive)
     serialManager.CPUCSerialPrintln("{\"type\":\"command\",\"commandType\":\"pauseLayer\"}");
 
