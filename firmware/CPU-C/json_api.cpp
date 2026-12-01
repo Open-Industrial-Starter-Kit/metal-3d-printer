@@ -296,7 +296,10 @@ static void handle_get(api_source_t src, const char *json)
         api_send(src, body);
 
     } else {
-        api_fail(src, "unknownJsonGetType");
+        // Echo the line, as unknownJsonType already does. "CPU-C does not know
+        // that getType" without saying WHICH one leaves nothing to act on --
+        // a flood of these says something is talking to CPU-C, but not what.
+        api_fail_echo(src, "unknownJsonGetType", json);
     }
 }
 
