@@ -354,7 +354,47 @@ static void handle_command(api_source_t src, const char *json)
         }
     }
 
-    if (strcmp(what, "setLaserPower") == 0) {
+    if (strcmp(what, "pulsePin") == 0) {
+
+        // BRING-UP DIAGNOSTIC. Toggles one GPIO a few times so a relay coil on it
+        // can be found by ear. It exists because the laser relay pins were wrong
+        // once already: the schematic's flattened text gave GP24/25/26, which drove
+        // nothing, and reading it again is how the second guess gets made.
+        //
+        // The whitelist is the point. GP21 is Laser_PWM and GP22 is Laser_MOD+ --
+        // pulsing either is firing the laser -- GP0/GP1 are the link to CPU-B, and
+        // GP33-36 are the XY2-100 lines to the scan head. None may be toggled here.
+        double pin = -1, times = 6;
+        if (!json_get_double(json, "pin", &pin)) { api_fail(src, "missingJsonKey"); return; }
+        json_get_double(json, "times", &times);
+
+        static const int allowed[] = {
+            3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+            23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+        };
+        bool ok = false;
+        for (size_t i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++)
+            if ((int)pin == allowed[i]) { ok = true; break; }
+        if (!ok) { api_fail(src, "pinNotAllowed"); return; }
+
+        if (gcode_is_running() || api_state.laser_seq_step != 0) { api_fail(src, "busy"); return; }
+
+        const int n = (times < 1) ? 1 : (times > 20 ? 20 : (int)times);
+        gpio_init((uint)pin);
+        gpio_set_dir((uint)pin, true);
+        for (int i = 0; i < n; i++) {
+            gpio_put((uint)pin, 1);
+            sleep_ms(350);
+            gpio_put((uint)pin, 0);
+            sleep_ms(350);
+        }
+
+        char pb[96];
+        snprintf(pb, sizeof(pb),
+                 "\"result\":\"success\",\"pin\":%d,\"times\":%d", (int)pin, n);
+        api_send(src, pb);
+
+    } else if (strcmp(what, "setLaserPower") == 0) {
 
         // The sequence, not the individual relays. See laser_seq_* in json_api.h.
         if (!json_get_bool(json, "value", &value)) { api_fail(src, "missingJsonKey"); return; }
