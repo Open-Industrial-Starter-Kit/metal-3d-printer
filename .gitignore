@@ -3,3 +3,8 @@
 *.step
 *.stp
 .vscode/
+
+# Generated galvo patterns: 33 MB of .nc rebuilt by examples/gen_patterns.py.
+# The generator and the README are tracked; the toolpaths they produce are not.
+firmware/CPU-C/examples/patterns/*.nc
+__pycache__/
