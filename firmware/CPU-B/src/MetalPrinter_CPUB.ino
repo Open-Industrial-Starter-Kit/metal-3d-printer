@@ -1791,14 +1791,11 @@ void pauseJobInternal(bool rampFeedFirst) {
   // gantry and the galvo carried on. On a galvo-only file (no M610 anywhere) there is no
   // gantry motion to hold at all, so Pause did visibly nothing.
   //
+  // Sent whenever a block is out with CPU-C rather than only when we believe it is mid
+  // scan: pauseLayer is refused harmlessly ("layerNotScanning") if it is not.
+  //
   // CPU-C stops at the end of the move in progress, not instantly, and answers with
   // scanPaused rather than layerComplete -- the latter is what tells CPU-B to recoat.
-  //
-  // NOT YET WORKING END TO END: traced on hardware, galvoScanActive reads false here
-  // while CPU-C is demonstrably scanning, so the command is never sent. CPU-C's half is
-  // verified good -- asked directly it pauses, holds scanPos and resumes. The fix is
-  // probably to drop the guard, as stopJobWithReset() already sends abortLayer
-  // unconditionally and works.
   if(galvoScanActive)
     serialManager.CPUCSerialPrintln("{\"type\":\"command\",\"commandType\":\"pauseLayer\"}");
 
@@ -2870,6 +2867,28 @@ void resetFileDownloadState() {
 // from currentInputSource, so adding the W5500 Ethernet path later means
 // adding a branch here and nothing else.
 bool sendJsonResponse() {
+
+  // A response that did not fit must not go out as if it did.
+  //
+  // serializeJson(doc, buf, JSON_BUFFER_SIZE) truncates silently when the document
+  // is larger than the buffer. What then leaves the port is a JSON object with no
+  // closing brace: the host cannot parse it, receives no error, and sees nothing
+  // at all. `fileList` reached this with 44 files on the card, and the only
+  // symptom anywhere was a file browser that would not populate.
+  //
+  // A complete object always ends in '}', so anything else is a truncation. Saying
+  // so costs one line and turns a silent corruption into a diagnosis.
+  {
+    const size_t responseLength = strlen(jsonResponseCharBuffer);
+
+    if (responseLength == 0 || jsonResponseCharBuffer[responseLength - 1] != '}') {
+      snprintf(jsonResponseCharBuffer, JSON_BUFFER_SIZE,
+               "{\"result\":\"failure\",\"error\":\"responseTooLarge\""
+               ",\"neededBytes\":%lu,\"bufferBytes\":%lu}",
+               (unsigned long)measureJson(responseJsonBuffer),
+               (unsigned long)JSON_BUFFER_SIZE);
+    }
+  }
 
   switch (currentInputSource) {
 

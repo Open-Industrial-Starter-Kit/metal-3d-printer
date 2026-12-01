@@ -371,7 +371,17 @@ typedef struct {
 
 //Json
 #define DEFAULT_ENABLE_JSON_RESPONSE 1
-#define JSON_BUFFER_SIZE 8192
+// One fixed buffer serves every JSON response (200-odd call sites serialise into
+// it). 8192 was not enough: a `fileList` with 44 files on the card measured past
+// it and went out truncated mid-object, unparseable, with no error -- which is
+// how a full card turned into "the file browser is empty".
+//
+// 32768 holds roughly 200 files. It is static RAM, and the board has room: the
+// build sits at 23% of 524 KB, so the extra 24 KB costs about 4.5 points.
+//
+// It is still a wall, just a further one. sendJsonResponse() now refuses to emit
+// a truncated response, so the next time it is reached it says so.
+#define JSON_BUFFER_SIZE 32768
 
 //Machine name
 #define MACHINE_NAME_MAX_CHARS 30
