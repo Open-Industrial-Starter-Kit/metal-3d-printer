@@ -30,6 +30,20 @@ typedef void (*api_write_fn)(const char *text);
 
 // Everything the API can read or change. main() owns the hardware and applies these each
 // pass, so the API module never touches a GPIO or a state machine itself.
+// How long the beam survives the host going quiet. Comfortably longer than the GUI's
+// refresh interval, so ordinary scheduling jitter never stutters a burst, and short
+// enough that a crashed host, an unplugged cable or a lost release packet is measured in
+// tenths of a second of unattended 200 W rather than in however long it takes somebody to
+// reach the air switch.
+#define LASER_TEST_WATCHDOG_MS 400
+
+// The second limit, and the one the watchdog cannot provide. A host that keeps refreshing
+// while nobody is watching -- a wedged key repeat, a stuck mouse button, a GUI looping on
+// a held button nobody is holding -- is a perfectly healthy dead-man as far as the
+// watchdog is concerned. This caps one burst regardless. Releasing and pressing again
+// starts a new one, so it limits unattended emission, not the operator.
+#define LASER_TEST_MAX_MS 5000
+
 typedef struct {
     bool debugging_base;        // chatty per-sweep logging on the console
     bool enable_json_response;  // when false only serialPing still answers
@@ -60,6 +74,30 @@ typedef struct {
     uint32_t laser_seq_selftest_ms;  // dwell after remote on, before main power (self-test)
     int      laser_seq_step;         // 0 = idle, else the step in progress (read only)
     bool     laser_seq_up;           // which direction the running sequence is going
+
+    // Red guide beam, RED_Ctrl on DB25 17 (guide 4.7.5). 0.1-1 mW, and the laser enters
+    // red-light external control mode by itself 20 s after power-on, so this needs no
+    // arming and emits nothing at 1080 nm. It is also the ONLY way to prove the GPIO ->
+    // FET -> DB25 chain and its polarity without firing the fiber: 17 and 18 share the
+    // same return (pin 20) and the same driver topology, so whichever GPIO level lights
+    // the red beam is the level that asserts Laser_EN. Do that first.
+    bool     laser_red_light;
+
+    // Manual emission test (laserTest). THIS ONE EMITS.
+    //
+    // Dead-man, not a latch. The host does not say "on" and later "off": it says "still
+    // on" every few tens of ms, and main() kills the beam the moment one of those is
+    // late. A dropped release packet, a hung GUI, a yanked USB cable and a crashed host
+    // all look the same from here -- silence -- and silence must mean dark. A plain
+    // on/off pair cannot do that: its failure mode is a 200 W beam left on.
+    //
+    // Two independent limits, because the watchdog only catches a host that STOPS
+    // talking. A host that keeps talking while nobody is at the keyboard is caught by the
+    // absolute cap instead.
+    bool     laser_test_on;          // host asked for emission and is still asking
+    float    laser_test_power;       // 0..1 of full scale, clamped on the way in
+    uint32_t laser_test_deadline_ms; // refresh by this time or main() drops the beam
+    uint32_t laser_test_started_ms;  // when this burst began, for the absolute cap
 
     // Manual galvo positioning. setGalvoPosition parks the mirrors at one point instead of
     // running the sweep: main() packs the XY2-100 frames and pushes one of each, and the PIO

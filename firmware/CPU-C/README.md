@@ -247,6 +247,55 @@ power setpoint to zero and the `MOD+` gate low. Powering the laser up is not arm
 this command deliberately cannot do the second. `Laser_EN` (DB25 pin 18) is held LOW from
 boot and no code path anywhere in this firmware ever raises it.
 
+### `setLaserRedLight` — the guide beam, and the polarity test
+
+```json
+{"type":"command","commandType":"setLaserRedLight","value":true}
+```
+
+`RED_Ctrl`, DB25 17. 0.1–1 mW of visible red (guide §4.7.5), nothing at 1080 nm, nothing
+armed. The laser enters red-light external control mode by itself 20 s after power-on, so
+this works as soon as `setLaserPower` has finished. Refused with `laserNotPowered` until
+all three relays are closed.
+
+**Run this before any emission test.** DB25 17 and 18 share return pin 20 and the same
+FET driver on this board, so whichever GPIO level lights the red beam is the level that
+asserts `Laser_EN`. That is the one thing about this board still assumed rather than
+measured — see `LASER_EN_ASSERTED`, which is the single place to flip it.
+
+### `laserTest` — hold-to-fire emission
+
+```json
+{"type":"command","commandType":"laserTest","value":true,"power":10}
+{"type":"command","commandType":"laserTest","value":false}
+```
+
+**The only command in this firmware that can emit.** It is a dead-man, not a latch: the
+host must repeat `value:true` inside `LASER_TEST_WATCHDOG_MS` (400 ms) or the main loop
+drops the beam. A crashed host, a closed lid, an unplugged cable and a lost release packet
+are all the same event here — silence — and silence means dark. `value:false` stops it in
+milliseconds and is the fast path, not the mechanism.
+
+A second, independent limit catches what a watchdog cannot: a host that keeps refreshing
+while nobody is there (a stuck button, a wedged key repeat). `LASER_TEST_MAX_MS` (5000)
+caps one burst regardless; releasing and pressing again starts a new one.
+
+- `power` — **10..100** percent of 200 W. 10% is the floor because the RFL-C200A's own
+  range is 20–200 W (Table 3, "Power range(%) 20~200"); below it the setpoint is out of
+  spec. Out-of-range is refused, not clamped — a slider reading 3% that emits 20 W is
+  worse than one that refuses. Can be moved mid-burst.
+- Refused `laserNotPowered` unless all three relays are closed, `busy` while a sequence
+  steps or the interpreter runs. `setLaserPower` is refused while a burst is in progress.
+- Emits `laserTestTimeout` with `reason` `hostSilent`, `maxBurst` or `supplyLost` when the
+  firmware ends a burst itself.
+- Order on the way up is arm (`Laser_EN`), then gate (`MOD+`), then level; coming down it
+  is the exact reverse, so the gate always shuts before the arm is withdrawn.
+
+**Still unverified on hardware:** whether AD mode is enabled on this unit. Guide §4.7.3
+step 4 says the 0–10 V analog pin sets power *in AD enable mode*, and power comes from
+RS-232/Ethernet when it is off. If AD mode is off, `power` does nothing and the laser
+fires at whatever its internal setting is. Confirm before trusting the slider.
+
 **Stepped from the main loop, not slept through in the handler.** The command returns
 immediately and the sequence runs over the following seconds, so the JSON API stays
 responsive throughout — including to whatever wants to stop it.

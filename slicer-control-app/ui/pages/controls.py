@@ -7,7 +7,7 @@ and top action buttons (homing, unlock, soft reset, etc.).
 from PySide6.QtWidgets import (
     QWidget, QFrame, QVBoxLayout, QHBoxLayout, QGridLayout,
     QPushButton, QButtonGroup, QLabel, QSizePolicy, QSpacerItem, QDialog,
-    QToolButton,
+    QToolButton, QSlider,
 )
 from PySide6.QtCore import Qt, QSize, QSettings, QTimer, QObject, Signal, QEvent
 from PySide6.QtGui import QCursor, QGuiApplication, QRegion
@@ -803,6 +803,98 @@ class _HoldJog(QObject):
         self._tap_fn()
 
 
+_LASER_REFRESH_MS = 100     # must stay well under CPU-C's LASER_TEST_WATCHDOG_MS (400)
+LASER_WATCHDOG_NOTE = 400   # CPU-C's LASER_TEST_WATCHDOG_MS, for the tooltip only
+
+
+class _HoldFire(QObject):
+    """Hold-to-fire dispatcher for the laser test button. THIS ONE EMITS.
+
+    Same machinery as _HoldJog, and for the same reasons -- read the comment on
+    that class before changing anything here, because every trap it documents is
+    a stuck jog there and a beam that will not switch off here:
+
+    * ``released`` fires when the pointer merely *drifts off* a button that is
+      still physically held. Harmless-looking, and here it would stop a beam the
+      operator is still holding -- the safe direction, but it also means
+      ``released`` cannot be trusted as the thing that stops it.
+    * ``released`` does **not** fire at all when the button is let go outside its
+      own rect. That is the one that matters: on ``released`` alone, sliding off
+      the button and letting go would leave the beam on with nothing left to stop
+      it but the firmware watchdog.
+
+    So the release comes from the raw ``MouseButtonRelease``, which is delivered
+    here wherever the pointer has wandered to, and on top of that every refresh
+    asks the *platform* whether the mouse button is still physically down. The
+    widget's own idea of being pressed is never consulted.
+
+    None of this is the actual safety mechanism. The safety mechanism is that
+    CPU-C drops the beam if these refreshes stop arriving, and every failure in
+    this class -- and every failure of the process it runs in -- shows up there
+    as silence. This class only makes the normal case feel instant.
+    """
+
+    def __init__(self, button: QPushButton, conn_fn, power_fn, allowed_fn):
+        super().__init__(button)
+        self._btn = button
+        self._conn_fn = conn_fn        # () -> Connection | None
+        self._power_fn = power_fn      # () -> power percent
+        self._allowed_fn = allowed_fn  # () -> bool, laser powered and idle
+        self._firing = False
+
+        self._refresh = QTimer(button)
+        self._refresh.setTimerType(Qt.PreciseTimer)
+        self._refresh.setInterval(_LASER_REFRESH_MS)
+        self._refresh.timeout.connect(self._tick)
+
+        button.installEventFilter(self)
+
+    def eventFilter(self, obj, ev) -> bool:
+        et = ev.type()
+        if (et in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick)
+                and ev.button() == Qt.LeftButton):
+            self._start()
+        elif et == QEvent.MouseButtonRelease and ev.button() == Qt.LeftButton:
+            self._stop()
+        elif et in (QEvent.Hide, QEvent.FocusOut, QEvent.Leave) or (
+                et == QEvent.EnabledChange and not self._btn.isEnabled()):
+            # The page was switched, the window lost focus, the gate disabled the
+            # button mid-burst. Each takes the press away -- a hidden or disabled
+            # widget loses the implicit mouse grab, so the release is delivered
+            # somewhere else and never reaches us. Stop here rather than leaving
+            # a 200 W beam to the firmware watchdog.
+            self._stop()
+        return False                   # never consume: the button still paints
+
+    def _start(self) -> None:
+        if self._firing or not self._allowed_fn():
+            return
+        self._firing = True
+        self._tick()                   # fire immediately, do not wait a tick
+        self._refresh.start()
+
+    def _tick(self) -> None:
+        conn = self._conn_fn()
+        # Ask the platform, not the widget. The pointer drifting off the button
+        # clears the widget's pressed state while the operator is still holding
+        # it, and a modal dialog or a deactivated window can swallow the release
+        # entirely. This is the only question whose answer is "is a finger still
+        # on the button".
+        if conn is None or not (QGuiApplication.mouseButtons() & Qt.LeftButton):
+            self._stop()
+            return
+        conn.laser_test(True, self._power_fn())
+
+    def _stop(self) -> None:
+        if not self._firing:
+            return
+        self._firing = False
+        self._refresh.stop()
+        conn = self._conn_fn()
+        if conn is not None:
+            conn.laser_test(False)     # fast path; the watchdog is the guarantee
+
+
 def _section_header(text: str) -> QWidget:
     """A small section label followed by a horizontal rule filling the row,
     used to separate 'Step Size' from 'Speed' (and the XY / Z blocks)."""
@@ -870,6 +962,7 @@ class ControlsPage(QWidget):
         jog_inner.addWidget(self._b_pad,   0, Qt.AlignTop)
         jog_inner.addStretch()
         jog_lay.addLayout(jog_inner)
+        jog_lay.addLayout(self._build_laser_row())
         jog_lay.addStretch(1)          # push bottom rows to foot of panel
 
         # ── Move-to / sensor-detection area ────────────────────────────────
@@ -1212,7 +1305,96 @@ class ControlsPage(QWidget):
         self._sync_fiber_btn()
         self._sync_gates()
 
+    def _build_laser_row(self) -> QVBoxLayout:
+        """Power slider, red-beam toggle and the hold-to-fire test button.
+
+        Sits under the Z and B columns because that is where the other things
+        you hold live, and because it must be gated by the same link and job
+        state the jog pad is.
+        """
+        box = QVBoxLayout()
+        box.setContentsMargins(px(56), px(10), 0, 0)   # line up with the jog block
+        box.setSpacing(px(6))
+        box.addWidget(_section_header("Laser"))
+
+        row = QHBoxLayout()
+        row.setSpacing(px(8))
+
+        # 10% is the bottom of the slider, not 0, because the RFL-C200A's own
+        # range is 20-200 W (Table 3). Below that the laser is out of spec and
+        # what it does with the setpoint is undefined, so a slider that went to
+        # zero would be offering settings that do not exist. CPU-C refuses them
+        # too -- the limit lives in both places on purpose.
+        self._laser_slider = QSlider(Qt.Horizontal)
+        self._laser_slider.setRange(10, 100)
+        self._laser_slider.setValue(10)
+        self._laser_slider.setFixedWidth(px(190))
+        self._laser_slider.valueChanged.connect(self._sync_laser_row)
+
+        self._laser_watts = lbl("20 W", sz=13, bold=True, color=TXT)
+        self._laser_watts.setFixedWidth(px(74))
+
+        self._btn_red = btn("Red beam", h=34, min_w=92)
+        self._btn_red.setCheckable(True)
+        self._btn_red.toggled.connect(self._on_red_beam)
+
+        # Not checkable: there is no "on" state to latch. It emits while held
+        # and stops when let go, and a button that could be left looking on
+        # would be lying about a 200 W beam.
+        self._btn_fire = btn("Laser test", h=34, min_w=104, bold=True)
+        self._hold_fire = _HoldFire(
+            self._btn_fire,
+            lambda: self._conn,
+            lambda: int(self._laser_slider.value()),
+            self._laser_test_allowed,
+        )
+
+        row.addWidget(lbl("Power", sz=13, color=TXT2))
+        row.addWidget(self._laser_slider)
+        row.addWidget(self._laser_watts)
+        row.addWidget(self._btn_red)
+        row.addWidget(self._btn_fire)
+        row.addStretch()
+        box.addLayout(row)
+        return box
+
+    def _laser_test_allowed(self) -> bool:
+        """Emission is offered only with the supply fully up and nothing else
+        using it. CPU-C refuses in all the same cases; this just stops the
+        button offering something that would be refused."""
+        c = self._conn
+        return (c is not None
+                and c.laser_power is True
+                and c.laser_sequence == 0
+                and "run" not in (self._machine_status or ""))
+
+    def _sync_laser_row(self, *_) -> None:
+        sl = getattr(self, "_laser_slider", None)
+        if sl is None:
+            return
+        pct = int(sl.value())
+        self._laser_watts.setText(f"{pct * 2} W")       # 200 W full scale
+        ok = self._laser_test_allowed()
+        self._btn_fire.setEnabled(ok)
+        self._btn_red.setEnabled(ok)
+        if not ok:
+            self._btn_red.blockSignals(True)
+            self._btn_red.setChecked(False)
+            self._btn_red.blockSignals(False)
+            self._btn_fire.setToolTip(
+                "Laser test: needs the fiber laser powered (run Fiber laser first)")
+        else:
+            self._btn_fire.setToolTip(
+                f"Hold to emit at {pct * 2} W. Releasing stops it; so does letting the "
+                f"app go quiet for {LASER_WATCHDOG_NOTE} ms.")
+
+    def _on_red_beam(self, on: bool) -> None:
+        if self._conn is not None:
+            self._conn.set_laser_red_light(bool(on))
+
     def _sync_fiber_btn(self) -> None:
+        # The laser row is gated on exactly this state, so it re-reads here too.
+        self._sync_laser_row()
         b = self._bottom_btns.get("fiber")
         if b is None or self._conn is None:
             return
@@ -1249,6 +1431,7 @@ class ControlsPage(QWidget):
         conn = self._conn
         if conn is None:
             return
+        self._sync_laser_row()
         connected = conn.is_serial_connected or conn.is_offline_link
         flags = conn.flags()
         st = self._machine_status

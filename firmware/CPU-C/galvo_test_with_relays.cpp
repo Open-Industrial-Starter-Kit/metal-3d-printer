@@ -117,6 +117,20 @@
 #define LASER_RED_LIGHT_PIN      28   // LaserRedLight  -> DB25 17, red guide beam
 #define LASER_CTRL_INACTIVE      0    // see above: measured, not read off the schematic
 
+// The level that ASSERTS one of those three lines. At the DB25 the laser wants a high:
+// the guide is explicit -- "connect 5V between pin18 and pin20" to enable emission
+// (4.7.3 step 5), "high level=emitting red light" for RED_Ctrl (pin 17 table entry).
+// What is NOT known is what the board does between this GPIO and that pin. An
+// open-drain FET stage inverts, and these go through TPM40V5NS3s.
+//
+// So this constant is a GUESS, and it is deliberately the only place that guess is
+// written down. Resolve it with the red beam, not with a meter and not with the sheet:
+// setLaserRedLight drives GP28, pins 17 and 18 share return pin 20 and the same driver,
+// and 0.1-1 mW of visible red tells you the answer across the room with nothing armed.
+// If the red beam comes on when this says 1, it is right for Laser_EN too. If the beam
+// only appears with it set to 0, flip it here -- one line, both signals.
+#define LASER_EN_ASSERTED        1
+
 // Beam control, driven per point by the G-code interpreter.
 //   Laser_PWM goes to the LM358 PWM-to-0..10 V converter, so it sets POWER.
 //   Laser_MOD+ is the RFL-C200A's TTL modulation input, so it is the GATE.
@@ -523,6 +537,8 @@ int main() {
     //[2026-07-16] Relay state and timer
     // last state written to each relay, so the GPIO is only touched on a change
     bool galvo_power_applied      = false;
+    bool laser_red_light_applied  = false;
+    bool laser_emitting_applied   = false;
     bool laser_interlock_applied  = false;
     bool laser_main_power_applied = false;
     bool laser_remote_on_applied  = false;
@@ -859,6 +875,65 @@ int main() {
                         }
                     }
                 }
+            }
+
+            //[2026-12-02] The emission dead-man. This runs before the relays because it is
+            // the only thing in this loop that can hurt somebody, and it must run on every
+            // pass whatever else is happening -- there is no path through main() that
+            // skips it while api_state.laser_test_on is set.
+            //
+            // Two ways a burst ends by itself. The watchdog ends it when the host stops
+            // refreshing: a crash, a closed lid, an unplugged cable, a release packet that
+            // never arrived. The cap ends it when the host is still refreshing but has
+            // clearly stopped being a person: a stuck button, a wedged repeat. Neither
+            // asks anything of the host, which is the point -- a dead-man that needs the
+            // host to behave correctly is just a latch with extra steps.
+            if (api_state.laser_test_on) {
+                const uint32_t now = to_ms_since_boot(get_absolute_time());
+                const bool late    = (int32_t)(now - api_state.laser_test_deadline_ms) > 0;
+                const bool too_long = (now - api_state.laser_test_started_ms) > LASER_TEST_MAX_MS;
+                if (late || too_long) {
+                    api_state.laser_test_on = false;
+                    json_api_emit(late ? "\"event\":\"laserTestTimeout\",\"reason\":\"hostSilent\""
+                                       : "\"event\":\"laserTestTimeout\",\"reason\":\"maxBurst\"");
+                }
+            }
+
+            // The supply going down underneath a burst also ends it. Nothing should be
+            // able to do that while one is running, but "should" is not a guarantee and
+            // the cost of checking is one comparison.
+            if (api_state.laser_test_on &&
+                !(api_state.laser_interlock && api_state.laser_remote_on
+                  && api_state.laser_main_power)) {
+                api_state.laser_test_on = false;
+                json_api_emit("\"event\":\"laserTestTimeout\",\"reason\":\"supplyLost\"");
+            }
+
+            // Apply it. Laser_EN arms, MOD+ gates, PWM sets the level -- and coming down
+            // they are released in the opposite order to going up, so the gate always
+            // closes before the arm is withdrawn and never the other way round.
+            if (laser_emitting_applied != api_state.laser_test_on) {
+                laser_emitting_applied = api_state.laser_test_on;
+                if (laser_emitting_applied) {
+                    gpio_put(LASER_EN_PIN, LASER_EN_ASSERTED);
+                    laser_apply(true, api_state.laser_test_power);
+                } else {
+                    laser_apply(false, 0.0f);                    // gate shut, setpoint 0
+                    gpio_put(LASER_EN_PIN, LASER_CTRL_INACTIVE); // then disarm
+                }
+                if (api_state.debugging_base)
+                    printf("CPUC: laser EMISSION %s\n", laser_emitting_applied ? "ON" : "OFF");
+            } else if (laser_emitting_applied) {
+                // Power can be moved mid-burst by the slider; the gate stays as it is.
+                laser_apply(true, api_state.laser_test_power);
+            }
+
+            if (laser_red_light_applied != api_state.laser_red_light) {
+                laser_red_light_applied = api_state.laser_red_light;
+                gpio_put(LASER_RED_LIGHT_PIN, laser_red_light_applied ? LASER_EN_ASSERTED
+                                                                      : LASER_CTRL_INACTIVE);
+                if (api_state.debugging_base)
+                    printf("CPUC: red guide beam %s\n", laser_red_light_applied ? "ON" : "OFF");
             }
 
             //[2026-11-27] Relays follow the API rather than a 5 s test toggle, so nothing is

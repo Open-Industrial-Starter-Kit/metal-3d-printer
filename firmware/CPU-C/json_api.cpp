@@ -8,6 +8,15 @@
 #include "layer.h"
 #include "gcode.h"
 
+// True when the RFL-C200A's supply is actually up: all three relays made, which is what
+// the end of a successful setLaserPower leaves behind.
+static bool laser_is_powered(void)
+{
+    return api_state.laser_interlock
+        && api_state.laser_remote_on
+        && api_state.laser_main_power;
+}
+
 // Designated initialisers, not positional ones. This list used to be positional, and
 // inserting two fields into api_state_t silently slid every value after them onto the
 // wrong member -- it surfaced only as a narrowing warning on an unrelated line. Naming
@@ -28,6 +37,12 @@ api_state_t api_state = {
     .laser_seq_selftest_ms  = 20000,   // there on where these come from
     .laser_seq_step         = 0,
     .laser_seq_up           = false,
+
+    .laser_red_light        = false,
+    .laser_test_on          = false,
+    .laser_test_power       = 0.0f,
+    .laser_test_deadline_ms = 0,
+    .laser_test_started_ms  = 0,
 
     .galvo_position_pending = false,
     .galvo_position_x_mm    = 0.0,
@@ -221,6 +236,7 @@ static void handle_get(api_source_t src, const char *json)
                  "\"galvoStreaming\":%s,\"galvoPower\":%s,"
                  "\"laserInterlock\":%s,\"laserMainPower\":%s,\"laserRemoteOn\":%s,"
                  "\"laserSequence\":%d,"
+                 "\"laserPowered\":%s,\"laserRedLight\":%s,\"laserEmitting\":%s,"
                  "\"galvoX\":%.3f,\"galvoY\":%.3f,"
                  "\"shape\":%d,\"numPoints\":%d,\"uptimeMs\":%lu",
                  JSON_API_FIRMWARE_VERSION,
@@ -230,6 +246,9 @@ static void handle_get(api_source_t src, const char *json)
                  api_state.laser_main_power ? "true" : "false",
                  api_state.laser_remote_on ? "true" : "false",
                  api_state.laser_seq_step,
+                 laser_is_powered() ? "true" : "false",
+                 api_state.laser_red_light ? "true" : "false",
+                 api_state.laser_test_on ? "true" : "false",
                  api_state.galvo_position_x_mm, api_state.galvo_position_y_mm,
                  api_state.shape, api_state.num_points,
                  (unsigned long)to_ms_since_boot(get_absolute_time()));
@@ -397,6 +416,75 @@ static void handle_command(api_source_t src, const char *json)
                  "\"result\":\"success\",\"pin\":%d,\"times\":%d", (int)pin, n);
         api_send(src, pb);
 
+    } else if (strcmp(what, "setLaserRedLight") == 0) {
+
+        // RED_Ctrl, DB25 17. 0.1-1 mW of visible red (guide 4.7.5) -- no 1080 nm, no
+        // arming, nothing that needs a watchdog. The laser puts itself into red-light
+        // external control mode 20 s after power-on, so this works as soon as the
+        // sequencer has finished.
+        //
+        // RUN THIS BEFORE ANY EMISSION TEST. Pins 17 and 18 share return pin 20 and the
+        // same FET driver, so the GPIO level that lights the red beam is the level that
+        // asserts Laser_EN -- which is the one thing about this board that is still
+        // guessed rather than measured. See LASER_EN_ASSERTED.
+        if (!json_get_bool(json, "value", &value)) { api_fail(src, "missingJsonKey"); return; }
+        if (!laser_is_powered()) { api_fail(src, "laserNotPowered"); return; }
+
+        api_state.laser_red_light = value;
+        api_send(src, value ? "\"result\":\"success\",\"redLight\":true"
+                            : "\"result\":\"success\",\"redLight\":false");
+
+    } else if (strcmp(what, "laserTest") == 0) {
+
+        // THE ONE COMMAND IN THIS FIRMWARE THAT CAN EMIT.
+        //
+        // Hold-to-fire, refreshed by the host. {"value":true,"power":<10..100>} starts or
+        // sustains a burst; the host must repeat it inside LASER_TEST_WATCHDOG_MS or
+        // main() drops the beam. {"value":false} stops it immediately. Releasing the
+        // button sends the stop AND stops the refresh, so the beam dies even if the stop
+        // is the packet that gets lost.
+        if (!json_get_bool(json, "value", &value)) { api_fail(src, "missingJsonKey"); return; }
+
+        if (!value) {                       // stop: always allowed, never fails, never busy
+            api_state.laser_test_on = false;
+            api_send(src, "\"result\":\"success\",\"emitting\":false");
+            return;
+        }
+
+        // Everything below refuses rather than emits. A test burst is the one thing here
+        // that cannot be taken back once it has happened.
+        if (gcode_is_running())          { api_fail(src, "busy"); return; }
+        if (api_state.laser_seq_step != 0) { api_fail(src, "busy"); return; }
+
+        // The supply has to be up. All three relays, not just the main contactor: without
+        // the interlock closed and REMOTE_ON made, "emission" would be an arming signal
+        // into a laser that cannot act on it, and the operator would learn nothing except
+        // that it did not fire this time.
+        if (!laser_is_powered()) { api_fail(src, "laserNotPowered"); return; }
+
+        double pct;
+        if (!json_get_double(json, "power", &pct)) { api_fail(src, "missingJsonKey"); return; }
+
+        // The RFL-C200A's own range is 20-200 W (Table 3: "Power range(%) 20~200"), so
+        // 10% of full scale is the floor the laser will actually honour, not a soft
+        // preference -- below it the setpoint is out of spec and what comes out is
+        // undefined. Refuse instead of silently clamping up: a slider that reads 3% and
+        // emits 20 W is worse than one that refuses.
+        if (pct < 10.0 || pct > 100.0) { api_fail(src, "powerOutOfRange"); return; }
+
+        const uint32_t now = to_ms_since_boot(get_absolute_time());
+        if (!api_state.laser_test_on)            // a new burst, not a refresh of one
+            api_state.laser_test_started_ms = now;
+
+        api_state.laser_test_power    = (float)(pct / 100.0);
+        api_state.laser_test_deadline_ms = now + LASER_TEST_WATCHDOG_MS;
+        api_state.laser_test_on       = true;
+
+        char lb[96];
+        snprintf(lb, sizeof(lb),
+                 "\"result\":\"success\",\"emitting\":true,\"power\":%d", (int)pct);
+        api_send(src, lb);
+
     } else if (strcmp(what, "setLaserPower") == 0) {
 
         // The sequence, not the individual relays. See laser_seq_* in json_api.h.
@@ -409,6 +497,17 @@ static void handle_command(api_source_t src, const char *json)
         // Already stepping: refuse rather than reverse mid-way, which would leave the
         // relays in an order the laser never sees during a normal start or stop.
         if (api_state.laser_seq_step != 0) { api_fail(src, "busy"); return; }
+
+        // Never underneath a burst. Powering down mid-emission would work -- main() drops
+        // the beam the moment the relays open -- but powering UP while something thinks
+        // it is holding the fire button would arm into an unexpected state. Make the
+        // operator let go first.
+        if (api_state.laser_test_on) { api_fail(src, "busy"); return; }
+
+        // Going down takes the guide beam with it. It is driven from the same DB25 block
+        // and means nothing once the supply is off; leaving the flag set would make
+        // getStatus claim a red beam that cannot be lit.
+        if (!value) api_state.laser_red_light = false;
 
         double ms;
         if (json_get_double(json, "interlockSettleMs", &ms) && ms >= 0 && ms <= 60000)
@@ -617,6 +716,11 @@ void json_api_init(api_write_fn write_usb, api_write_fn write_cpub)
     // before START may be pressed. interlockSettleMs is not the vendor's -- the guide gives
     // no figure for it -- and stays conservative. Both are overridable per call
     // (interlockSettleMs / selfTestMs) so a value can be tried without a reflash.
+    // Emission state is cleared on every init, not just at boot: whatever a previous
+    // session was doing, a re-init means nobody is holding the button now.
+    api_state.laser_test_on   = false;
+    api_state.laser_red_light = false;
+
     api_state.laser_seq_interlock_ms = 1000;
     api_state.laser_seq_selftest_ms  = 20000;
 }

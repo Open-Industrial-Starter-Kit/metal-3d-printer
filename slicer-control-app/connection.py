@@ -787,6 +787,44 @@ class Connection(QObject):
                    "value": bool(on)})
         self.request_galvo_status()
 
+    def set_laser_red_light(self, on: bool) -> None:
+        """RED_Ctrl on DB25 17: the 0.1-1 mW visible guide beam (guide 4.7.5).
+
+        Nothing at 1080 nm, nothing armed, no watchdog -- a plain latch, and
+        the only control here that is safe to leave on while you walk round the
+        machine. The laser enters red-light external control mode by itself 20 s
+        after power-on, so it works as soon as the power sequence has finished.
+
+        It is also the test that makes emission testable. Pins 17 and 18 share
+        return pin 20 and the same FET driver on our board, so whether the red
+        beam lights tells you which GPIO level asserts ``Laser_EN`` -- the one
+        fact about this board that is still assumed rather than measured.
+        """
+        self.cpuc({"type": "command", "commandType": "setLaserRedLight",
+                   "value": bool(on)})
+
+    def laser_test(self, on: bool, power_pct: int = 0) -> None:
+        """Hold-to-fire emission. THIS ONE EMITS -- 20 W at the floor, 200 W at
+        the top, invisible, and instantly blinding off any specular surface.
+
+        Not a latch, and deliberately not shaped like one. ``on=True`` must be
+        repeated inside CPU-C's watchdog window or the firmware drops the beam
+        by itself; the caller is a held button that repeats while it is held
+        (see _HoldFire). That is why there is no ``stop()`` that has to arrive:
+        a lost packet, a frozen UI, a closed laptop and a pulled cable all end
+        the burst the same way, by the host simply going quiet.
+
+        ``on=False`` is still sent on release, because it stops the beam in
+        milliseconds instead of waiting out the watchdog. It is the fast path,
+        not the mechanism.
+        """
+        msg = {"type": "command", "commandType": "laserTest", "value": bool(on)}
+        if on:
+            msg["power"] = int(power_pct)
+        # Silent: a burst refreshes several times a second and would otherwise
+        # bury the console it is meant to be watched from.
+        self._send_silent({"target": "cpuc", **msg})
+
     @property
     def laser_power(self) -> bool | None:
         """True when all three relays are closed, False when all three are

@@ -107,6 +107,24 @@ to zero, MOD+ gate low -- and `Laser_EN` is not driven at all, so the *enable* s
 would arm the laser is deliberately not part of this sequence. It is refused while a job is
 running, and a second press mid-sequence is refused as `busy`.
 
+**Laser test** (Controls, under the Z and B columns) is a power slider and a hold-to-fire
+button, plus a **Red beam** toggle. Both are disabled until the fiber laser is powered.
+
+The slider runs **10-100%** of 200 W, not 0-100: the RFL-C200A's own range is 20-200 W, so
+below 10% the setpoint is out of spec. CPU-C refuses out-of-range values as well -- the
+limit is in both places deliberately.
+
+**Laser test emits while held and only while held.** It is not checkable, because there is
+no "on" state that could be left latched. Holding it sends a refresh every 100 ms and
+CPU-C drops the beam if one is more than 400 ms late, so a frozen UI, a closed lid or a
+pulled cable stops the laser without anything having to be delivered. Releasing sends an
+immediate stop as well, but that is the fast path, not the safety mechanism. See
+`_HoldFire` in `ui/pages/controls.py`.
+
+**Red beam** is the safe one: 0.1-1 mW of visible red, nothing armed, a plain toggle. Use
+it first -- it proves the whole GPIO -> DB25 control chain and its polarity with no
+infrared anywhere.
+
 **The A axis** (powder reservoir on this machine) now shows its position in the right panel
 permanently — it used to appear only in Rotary Mode. Neither A nor B has a jog control; the
 jog pad is X/Y/Z only.
