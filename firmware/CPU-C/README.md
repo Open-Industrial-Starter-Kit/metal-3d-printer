@@ -205,6 +205,16 @@ current state of all of them.
 **Every relay is open at boot** and only closes when something asks, so powering the board
 energises nothing.
 
+The three Raycus control lines CPU-C never asserts — `Laser_EN` (GP23, DB25 18),
+`LaserErrRST` (GP27, DB25 21) and `LaserRedLight` (GP28, DB25 17) — are **driven LOW at
+boot** rather than left unconfigured. Unconfigured means input with the pad pull-down, which
+is roughly the same 0 V but is not *held*: leakage or a 24 V switching edge could lift it
+past the driver's threshold. LOW is the right level because it is the level these pads were
+actually at during the first successful power-up (2026-12-02, POWER and LASER lit, ALARM
+dark, no emission) — **not** because the schematic says so. The inversion through the
+TPM40V5NS3 stage in the 24 V domain is unresolved, so that level is empirical; resolve it by
+measuring DB25 18 against 20 with the connector unplugged, not by re-reading sheet 6.
+
 `setGalvoPower` deliberately drives **both** K6 and K7 from one command. They are separate
 nets on the board, but the scan head needs a symmetric supply and energising +15 V without
 −15 V would feed it an asymmetric one, so the API does not expose the rails individually.
@@ -234,8 +244,8 @@ ignored.
 
 **It cannot make the laser emit.** Every step forces the beam outputs safe first: the PWM
 power setpoint to zero and the `MOD+` gate low. Powering the laser up is not arming it, and
-this command deliberately cannot do the second. `Laser_EN` (DB25 pin 18) is not driven at
-all by this firmware.
+this command deliberately cannot do the second. `Laser_EN` (DB25 pin 18) is held LOW from
+boot and no code path anywhere in this firmware ever raises it.
 
 **Stepped from the main loop, not slept through in the handler.** The command returns
 immediately and the sequence runs over the following seconds, so the JSON API stays

@@ -95,6 +95,28 @@
 #define LASER_MAIN_POWER_RLY_PIN 26   // LaserPowerON   -> REMOTE_PWRON
 #define LASER_REMOTE_ON_RLY_PIN  25   // LaserRemoteON  -> REMOTE_ON
 
+// The three Raycus digital control lines this firmware does not use. They are listed here
+// only so that boot can hold them at a known level instead of leaving them floating --
+// nothing below drives them again.
+//
+//[2026-12-02] The safe level is LOW, and that is an empirical result, not a reading of the
+// schematic. LOW is what these pads were sitting at during the first successful
+// RFL-C200A power-up and power-down: unconfigured, so input with the pad's pull-down, which
+// is about 0 V into the driver stage. The laser came up with POWER and LASER lit, ALARM
+// dark, and nothing emitted. Driving them to that same level only makes the proven state
+// deterministic -- a held 0 V instead of a weak pull-down that leakage or a noisy 24 V
+// switching edge could lift past the driver's threshold.
+//
+// The inversion is NOT resolved. Sheet 6 takes these through TPM40V5NS3 FETs in the 24 V
+// domain (Q16-Q18 and their 4.7K gate resistors), and an open-drain stage inverts, so
+// "high asserts" at the DB25 does not mean "high asserts" at the GPIO. Do not change these
+// levels from the sheet. Measure instead: DB25 unplugged and the laser cold, toggle the pin
+// with pulsePin and watch DB25 18 against 20.
+#define LASER_EN_PIN             23   // Laser_EN       -> DB25 18, emission enable
+#define LASER_ERR_RST_PIN        27   // LaserErrRST    -> DB25 21, fault reset
+#define LASER_RED_LIGHT_PIN      28   // LaserRedLight  -> DB25 17, red guide beam
+#define LASER_CTRL_INACTIVE      0    // see above: measured, not read off the schematic
+
 // Beam control, driven per point by the G-code interpreter.
 //   Laser_PWM goes to the LM358 PWM-to-0..10 V converter, so it sets POWER.
 //   Laser_MOD+ is the RFL-C200A's TTL modulation input, so it is the GATE.
@@ -393,6 +415,20 @@ int main() {
         gpio_init(laser_relay_pins[i]);
         gpio_set_dir(laser_relay_pins[i], true);
         gpio_put(laser_relay_pins[i], 0);
+    }
+    //[2026-12-02] The Raycus control lines this firmware never asserts used to be left
+    // unconfigured, which left them on the pad pull-down rather than held. Drive them to
+    // the same level, so the state is held rather than merely probable. Laser_EN is the
+    // emission enable: nothing in this firmware may drive it high, which is also why the
+    // power-up sequence cannot arm the laser. See LASER_CTRL_INACTIVE for why LOW is safe
+    // and why that is not something to re-derive from the schematic.
+    static const uint laser_ctrl_pins[] = {
+        LASER_EN_PIN, LASER_ERR_RST_PIN, LASER_RED_LIGHT_PIN,
+    };
+    for (size_t i = 0; i < sizeof(laser_ctrl_pins) / sizeof(laser_ctrl_pins[0]); i++) {
+        gpio_init(laser_ctrl_pins[i]);
+        gpio_set_dir(laser_ctrl_pins[i], true);
+        gpio_put(laser_ctrl_pins[i], LASER_CTRL_INACTIVE);
     }
     static const uint galvo_relay_pins[] = { GALVO_NEG_RLY_PIN, GALVO_POS_RLY_PIN };
     for (size_t i = 0; i < sizeof(galvo_relay_pins) / sizeof(galvo_relay_pins[0]); i++) {
