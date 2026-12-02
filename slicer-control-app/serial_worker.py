@@ -234,7 +234,18 @@ class SerialWorker(QObject):
                     continue
                 try:
                     parsed = json.loads(line)
-                    if "result" in parsed:
+                    # CPU-C has its own USB port (for bring-up and debugging)
+                    # and answers serialPing too, so "any reply with a result"
+                    # adopts whichever processor is enumerated first. CPU-C's
+                    # port sorts before CPU-B's, so it won every probe: the app
+                    # said "Connected" while talking to the galvo processor,
+                    # and every machine query (fileList, status, positions)
+                    # came back unknownJsonGetType — a connected-looking app
+                    # with an empty file list and no machine state.
+                    # CPU-C stamps all of its replies "from":"cpuc" precisely
+                    # so a host can tell the two apart; CPU-B sends no "from".
+                    # See firmware/CPU-C/README.md.
+                    if "result" in parsed and parsed.get("from") in (None, "cpub"):
                         # Valid CPUB JSON response – adopt this port
                         self._serial = s
                         self._timeout_strikes = 0

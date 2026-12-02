@@ -27,7 +27,10 @@ passthrough — see [`../firmware/CPU-C/README.md`](../firmware/CPU-C/README.md)
 ## Connection
 
 **USB serial only.** The app probes serial ports with `{"type":"serialPing"}` at
-2,000,000 baud and connects to whichever answers. There is no WiFi, no WebSocket server
+2,000,000 baud and connects to the one that answers **as CPU-B**. CPU-C has its own
+USB port for bring-up and answers `serialPing` as well, so the probe skips any reply
+stamped `"from":"cpuc"` — otherwise it adopts whichever board enumerated first and the
+whole UI reads empty. There is no WiFi, no WebSocket server
 and no BLE discovery: CPU-B has no WiFi, so all of that was removed.
 
 A **developer offline mode** (*Develop offline* on the search screen) simulates a
