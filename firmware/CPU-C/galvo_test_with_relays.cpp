@@ -67,23 +67,33 @@
 #define GALVO_RLY_INACTIVE     0
 
 // Raycus RFL-C200A control relays. These are individual relay controls, NOT a power-up
-// sequencer: the vendor's required order is interlock closed, then main power, then remote
-// on, and honouring that is the caller's job.
-//[2026-11-30] These were 24/26/25 and drove nothing. The relays are populated and the
-// firmware was setting its flags correctly, but no relay ever clicked -- while the galvo
-// pair on GP19/GP20 clicked audibly from the same code path.
+// sequencer: the vendor's required order (RFL-C200A guide 4.6) is interlock closed, then
+// REMOTE_ON -- which must be closed BEFORE the laser is powered on -- then, after the 20 s
+// self-test, REMOTE_PWRON. Honouring that is the caller's job; setLaserPower does it.
+//[2026-12-02] Back to 24/26/25, which was right the first time. The 2026-11-30 change
+// to GP13/14/15 was a regression: it was made by reading the schematic PDF's flattened
+// text layer, which interleaves tokens from unrelated parts of the sheet and so invented
+// a CGP13/14/15 -> relay pairing that does not exist. GP3-GP18 are not connected to
+// anything on this board; the pin-block graphics on the CPU-C sheet are the authority
+// and they say GP24/25/26.
 //
-// The schematic names CPU-C's GPIO nets CGPnn, and pairs them: CGP19 with PIO_15V_RLY,
-// which is the galvo relay this firmware already drives on GP19 and which demonstrably
-// works. That is what makes the rest of the list trustworthy rather than a guess:
+// Confirmed on the bench, not re-read off the page:
+//   * With laserMainPower latched true (so the firmware was driving GP15 high), BOTH
+//     sides of R99 -- the 0R link in series with Q12's gate -- measured 0 V to GND.
+//   * pulsePin on GP26 made a fiber relay tick audibly.
+//   * All three relay status LEDs (D89 and friends, a red LED + 10K across each coil)
+//     stayed dark throughout, while the galvo pair on GP19/GP20 kept working.
 //
-//   CGP13 -> R97 -> Interlock_RLY      CGP15 -> LaserPowerON
-//   CGP14 -> LaserRemoteON             CGP16 -> LaserErrRST (not driven here)
+// The relays, their TPM40V5NS3 FETs, the 4.7K gate resistors, the 0R links and the 24V_2
+// coil rail through P3 were all measured good. Nothing was ever wrong below the GPIO.
 //
-// Nothing is on CGP24-26, which is why writing them was silent.
-#define LASER_INTERLOCK_RLY_PIN  13   // Interlock_RLY  -> the DB25 interlock pin pairs
-#define LASER_MAIN_POWER_RLY_PIN 15   // LaserPowerON   -> REMOTE_PWRON
-#define LASER_REMOTE_ON_RLY_PIN  14   // LaserRemoteON  -> REMOTE_ON
+//   GP24 -> Interlock_RLY     GP26 -> LaserPowerON   (REMOTE_PWRON, K2)
+//   GP25 -> LaserRemoteON     GP27 -> LaserErrRST    (not driven here)
+//
+// Do not "correct" these from the PDF text again. Use pulsePin and listen.
+#define LASER_INTERLOCK_RLY_PIN  24   // Interlock_RLY  -> the DB25 interlock pin pairs
+#define LASER_MAIN_POWER_RLY_PIN 26   // LaserPowerON   -> REMOTE_PWRON
+#define LASER_REMOTE_ON_RLY_PIN  25   // LaserRemoteON  -> REMOTE_ON
 
 // Beam control, driven per point by the G-code interpreter.
 //   Laser_PWM goes to the LM358 PWM-to-0..10 V converter, so it sets POWER.
@@ -760,22 +770,30 @@ int main() {
                     laser_apply(false, 0.0f);               // every step, not just the first
 
                     const uint32_t settle_lock = api_state.laser_seq_interlock_ms;
-                    const uint32_t settle_main = api_state.laser_seq_main_ms;
+                    const uint32_t settle_test = api_state.laser_seq_selftest_ms;
 
                     if (api_state.laser_seq_up) {
                         switch (api_state.laser_seq_step) {
                         case 1:
+                            // Interlock first: an open interlock is an alarm, not a start.
                             api_state.laser_interlock = true;
                             seq_due = make_timeout_time_ms(settle_lock);
                             api_state.laser_seq_step = 2;
                             break;
                         case 2:
-                            api_state.laser_main_power = true;
-                            seq_due = make_timeout_time_ms(settle_main);
+                            // REMOTE_ON (pins 8/9) is the key switch, and section 4.6(b)
+                            // requires it CLOSED BEFORE the laser is powered on. The air
+                            // switch is the operator's; this dwell is their window to throw
+                            // it, plus the 20 s self-test of 4.6(c).
+                            api_state.laser_remote_on = true;
+                            seq_due = make_timeout_time_ms(settle_test);
                             api_state.laser_seq_step = 3;
                             break;
                         default:
-                            api_state.laser_remote_on = true;
+                            // REMOTE_PWRON (pins 10/11) is the START button. Held closed:
+                            // 4.6(c) says "close pin 10 and pin 11" and 4.8 never says to
+                            // reopen it, unlike the key.
+                            api_state.laser_main_power = true;
                             api_state.laser_seq_step = 0;
                             if (api_state.debugging_base)
                                 printf("CPUC: laser power-up sequence complete\n");
@@ -784,12 +802,15 @@ int main() {
                     } else {
                         switch (api_state.laser_seq_step) {
                         case 1:
-                            api_state.laser_remote_on = false;
-                            seq_due = make_timeout_time_ms(settle_main);
+                            // 4.8: beam enable off first (laser_apply above does that every
+                            // step), then release START before the key.
+                            api_state.laser_main_power = false;
+                            seq_due = make_timeout_time_ms(settle_lock);
                             api_state.laser_seq_step = 2;
                             break;
                         case 2:
-                            api_state.laser_main_power = false;
+                            // 4.8(2): "turn off the key switch (disconnect pin8 and pin9)".
+                            api_state.laser_remote_on = false;
                             seq_due = make_timeout_time_ms(settle_lock);
                             api_state.laser_seq_step = 3;
                             break;

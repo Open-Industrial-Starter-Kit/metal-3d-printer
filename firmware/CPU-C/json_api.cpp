@@ -25,7 +25,7 @@ api_state_t api_state = {
 
     .laser_seq_request      = 0,       // no sequence pending
     .laser_seq_interlock_ms = 1000,    // json_api_init() restates these; see the note
-    .laser_seq_main_ms      = 5000,    // there on why they are deliberately generous
+    .laser_seq_selftest_ms  = 20000,   // there on where these come from
     .laser_seq_step         = 0,
     .laser_seq_up           = false,
 
@@ -413,18 +413,18 @@ static void handle_command(api_source_t src, const char *json)
         double ms;
         if (json_get_double(json, "interlockSettleMs", &ms) && ms >= 0 && ms <= 60000)
             api_state.laser_seq_interlock_ms = (uint32_t)ms;
-        if (json_get_double(json, "mainPowerSettleMs", &ms) && ms >= 0 && ms <= 60000)
-            api_state.laser_seq_main_ms = (uint32_t)ms;
+        if (json_get_double(json, "selfTestMs", &ms) && ms >= 0 && ms <= 60000)
+            api_state.laser_seq_selftest_ms = (uint32_t)ms;
 
         api_state.laser_seq_request = value ? 1 : -1;
 
         char seq[160];
         snprintf(seq, sizeof(seq),
                  "\"result\":\"success\",\"laserSequence\":\"%s\","
-                 "\"interlockSettleMs\":%lu,\"mainPowerSettleMs\":%lu",
+                 "\"interlockSettleMs\":%lu,\"selfTestMs\":%lu",
                  value ? "poweringUp" : "poweringDown",
                  (unsigned long)api_state.laser_seq_interlock_ms,
-                 (unsigned long)api_state.laser_seq_main_ms);
+                 (unsigned long)api_state.laser_seq_selftest_ms);
         api_send(src, seq);
 
     } else if (strcmp(what, "startLayerTransfer") == 0) {
@@ -612,14 +612,13 @@ void json_api_init(api_write_fn write_usb, api_write_fn write_cpub)
         s_line[i][0] = '\0';
     }
 
-    // Settling times for the power sequencer, in ms. DELIBERATELY CONSERVATIVE and not
-    // taken from the RFL-C200A guide, which is not in this repository: waiting longer than
-    // the laser needs costs a few seconds, waiting less than it needs is the failure that
-    // matters. Both are overridable per call (interlockSettleMs / mainPowerSettleMs) so a
-    // value can be tried without a reflash, and should be set from the vendor's figures
-    // once someone has them in front of them.
+    // Settling times for the power sequencer, in ms. These ARE the vendor's figures now:
+    // the RFL-C200A guide section 4.6 gives a 20 s self-test after the laser is powered on
+    // before START may be pressed. interlockSettleMs is not the vendor's -- the guide gives
+    // no figure for it -- and stays conservative. Both are overridable per call
+    // (interlockSettleMs / selfTestMs) so a value can be tried without a reflash.
     api_state.laser_seq_interlock_ms = 1000;
-    api_state.laser_seq_main_ms      = 5000;
+    api_state.laser_seq_selftest_ms  = 20000;
 }
 
 void json_api_feed(api_source_t src, char c)

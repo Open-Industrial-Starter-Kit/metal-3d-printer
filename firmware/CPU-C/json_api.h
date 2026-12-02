@@ -57,7 +57,7 @@ typedef struct {
     // as arming it, and this sequencer deliberately cannot do the second.
     int      laser_seq_request;      // +1 power up, -1 power down, 0 = nothing new
     uint32_t laser_seq_interlock_ms; // dwell after the interlock closes
-    uint32_t laser_seq_main_ms;      // dwell after main power, before remote on
+    uint32_t laser_seq_selftest_ms;  // dwell after remote on, before main power (self-test)
     int      laser_seq_step;         // 0 = idle, else the step in progress (read only)
     bool     laser_seq_up;           // which direction the running sequence is going
 

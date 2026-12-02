@@ -198,9 +198,9 @@ current state of all of them.
 | Command | GPIO | Net | Switches |
 | --- | --- | --- | --- |
 | `setGalvoPower` | GP20 + GP19 | `PIO_PWR_RLY`, `PIO_15V_RLY` | K6 and K7, the +15 V and −15 V rails to the scan head |
-| `setLaserInterlock` | GP13 | `Interlock_RLY` | the RFL-C200A interlock pin pairs on the DB25 |
-| `setLaserMainPower` | GP15 | `LaserPowerON` | `REMOTE_PWRON`, the laser's main-power emulation |
-| `setLaserRemoteOn` | GP14 | `LaserRemoteON` | `REMOTE_ON`, the laser's start emulation |
+| `setLaserInterlock` | GP24 | `Interlock_RLY` | the RFL-C200A interlock pin pairs on the DB25 |
+| `setLaserMainPower` | GP26 | `LaserPowerON` | `REMOTE_PWRON`, the laser's main-power emulation |
+| `setLaserRemoteOn` | GP25 | `LaserRemoteON` | `REMOTE_ON`, the laser's start emulation |
 
 **Every relay is open at boot** and only closes when something asks, so powering the board
 energises nothing.
@@ -217,12 +217,20 @@ poke one at a time. For normal use there is now a sequencer: `setLaserPower`.
 ```json
 {"type":"command","commandType":"setLaserPower","value":true}
 {"type":"command","commandType":"setLaserPower","value":true,
- "interlockSettleMs":1000,"mainPowerSettleMs":5000}
+ "interlockSettleMs":1000,"selfTestMs":20000}
 ```
 
-Closes the three relays in the order the RFL-C200A requires — interlock, then main power,
-then remote on — and opens them in reverse coming down, so the interlock is never what
-interrupts a running supply.
+Closes the three relays in the order the RFL-C200A guide requires (§4.6): **interlock**,
+then **REMOTE_ON** (pins 8/9, the key switch — which the guide requires closed *before* the
+laser is powered on), then, after the 20 s self-test, **REMOTE_PWRON** (pins 10/11, the
+START button). Coming down it follows §4.8: beam outputs safe, release START, then the key,
+then the interlock — so the interlock is never what interrupts a running supply.
+
+**The air switch is the operator's.** CPU-C cannot switch the laser's AC, and it cannot
+sense it either, so `selfTestMs` is both the window in which the operator throws the air
+switch and the self-test wait that must follow it. The laser's key switch has to be in
+**REM** for any of this to do anything: in `ON` the laser uses its own key and pins 8/9 are
+ignored.
 
 **It cannot make the laser emit.** Every step forces the beam outputs safe first: the PWM
 power setpoint to zero and the `MOD+` gate low. Powering the laser up is not arming it, and
@@ -234,11 +242,10 @@ immediately and the sequence runs over the following seconds, so the JSON API st
 responsive throughout — including to whatever wants to stop it.
 
 - `value` — `true` powers up, `false` powers down. Required.
-- `interlockSettleMs`, `mainPowerSettleMs` — optional, 0..60000, and they persist until
-  changed or until reboot. **The defaults (1000 / 5000) are deliberately conservative and
-  are NOT the vendor's figures**, which are not in this repository: waiting longer than the
-  laser needs costs seconds, waiting less than it needs is the failure that matters. Set
-  them from the RFL-C200A guide once someone has it to hand.
+- `interlockSettleMs`, `selfTestMs` — optional, 0..60000, and they persist until changed or
+  until reboot. **`selfTestMs` defaults to 20000, which IS the vendor's figure** (§4.6(c):
+  wait 20 s after power-on before START). `interlockSettleMs` stays at 1000 and is not the
+  vendor's — the guide gives no figure for it.
 - Fails `busy` while a sequence is already stepping, and while the G-code interpreter is
   running — a sequence takes seconds, and what it drives is the supply feeding the emitter
   a scan would be modulating.
