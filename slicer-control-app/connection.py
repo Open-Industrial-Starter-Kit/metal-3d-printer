@@ -47,6 +47,22 @@ USER_REQ_REPLY_WINDOW_S = 3.0
 # Firmware error → (title, message) popup shown to the user when a move/jog is
 # refused (mobile-app parity, App.tsx ~9491). Throttled per-error in _route.
 _MOTION_ERROR_NOTICES = {
+    # Not a motion rejection, but it belongs in the same throttled-popup
+    # channel: the job is over and the operator has to be told, because the
+    # bed now holds a part that is missing some of a layer.
+    #
+    # CPU-C refuses a G-code line and ends the scan with scanError; CPU-B stops
+    # the job and pushes jobAborted. The cause is almost always an S word on the
+    # old 0-1000 scale in a file that predates the change to 0-100, which is why
+    # the message says so -- without that hint the only clue is a byteOffset in
+    # a CPU-C line scrolling past in the log.
+    "scanError": (
+        "Scan Refused - Job Stopped",
+        "CPU-C refused a line in the galvo program, so the job was stopped "
+        "and the laser gated off. The usual cause is a laser power (S) word "
+        "outside 0-100: files written before the S scale changed use 0-1000, "
+        "so their S values need dividing by ten. The CPU-C log line gives the "
+        "byte offset of the line that was refused."),
     "softLimitExceeded": (
         "Soft Limit Triggered",
         "Soft limit has been triggered, the move has not been sent."),

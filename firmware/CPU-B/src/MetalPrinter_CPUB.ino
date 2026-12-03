@@ -986,6 +986,33 @@ void readFromCPUC(){
           }
         }
 
+        // A REFUSED scan is not a finished one, and it must not be left to time out.
+        //
+        // The hold above releases only on layerComplete or programComplete, so without this
+        // branch a scanError would hold the job forever: the gantry never gets another line,
+        // nothing recoats, and the only symptom is a job that has silently stopped advancing
+        // with no event to explain it. (Before CPU-C grew scanError it was worse the other
+        // way -- a refused program reported programComplete, so CPU-B recoated and carried
+        // on to the next layer over powder that was never fused.)
+        //
+        // Stop the whole job rather than just clearing the flag. The layer is partly scanned
+        // and CPU-C has already gated the beam off and stopped its interpreter, so there is
+        // no correct way to carry on from here: resuming would re-scan or skip, and either
+        // puts the wrong energy on the bed. stopJobWithReset() also sends abortLayer and
+        // clearLayer, which drops the half-consumed layer out of PSRAM so a later startJob
+        // cannot resume into the middle of it.
+        else if (galvoScanActive && strstr(cpucEventLine, "scanError") != NULL) {
+
+          if (debuggingSettings.debuggingJob) {
+            serialManager.USBSerialPrint(FROM_CPUB);
+            serialManager.USBSerialPrint("Galvo block REFUSED, stopping job: ");
+            serialManager.USBSerialPrintln(cpucEventLine);
+          }
+
+          stopJobWithReset();
+          pushJobAbortedEvent(JSON_VALUE_REASON_SCAN_ERROR_STR);
+        }
+
         cpucEventPos = 0;
       }
 
@@ -2922,6 +2949,34 @@ void pushHomingCompletedEvent(bool success) {
   if (success)
     homedSincePowerOn = true;
   isHoming = false;
+
+}
+
+// Pushed when CPU-B abandons a running job on its own initiative.
+//
+// Every other way a job ends is something the client asked for, so the client can pair the
+// outcome with its own request. This one is unsolicited: the job was running, something
+// downstream failed, and the client would otherwise see only a status line going quiet.
+//
+// The reason is a short tag, not a sentence -- the detail is already on the wire. CPU-C's
+// own event line is forwarded to USB verbatim by readFromCPUC(), so a client that wants the
+// byte offset reads it from there; this says which job died and why, in CPU-B's own voice.
+void pushJobAbortedEvent(const char *reason) {
+
+  if (!jsonSettings.enableJsonResponse)
+    return;
+
+  InputSource savedSource = currentInputSource;
+  currentInputSource = INPUT_SOURCE_USB;
+
+  clearResponseJsonBuffer();
+  responseJsonBuffer[JSON_KEY_TYPE_STR] = JSON_VALUE_EVENT_JOB_ABORTED_STR;
+  responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_FAILURE_STR;
+  responseJsonBuffer[JSON_KEY_ERROR_STR] = reason;
+  serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
+  sendJsonResponse();
+
+  currentInputSource = savedSource;
 
 }
 

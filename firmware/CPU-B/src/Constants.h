@@ -559,6 +559,12 @@ enum JsonValueSetType {
 #define JSON_VALUE_EVENT_HOMING_COMPLETED_STR "homingCompleted"
 #define JSON_VALUE_EVENT_RESUME_COMPLETED_STR "resumeCompleted"
 #define JSON_VALUE_EVENT_PROBE_Z0_COMPLETED_STR "probeZ0Completed"
+// Pushed when CPU-B abandons a running job by itself, rather than because the operator
+// asked. The "reason" field says which failure it was; today the only producer is a
+// scanError from CPU-C. Distinct from the ack of a STOP_JOB command, which the client
+// already correlates with its own request -- this one arrives unsolicited.
+#define JSON_VALUE_EVENT_JOB_ABORTED_STR "jobAborted"
+#define JSON_VALUE_REASON_SCAN_ERROR_STR "scanError"
 #define JSON_VALUE_RESULT_MACHINE_STATUS_STR "machineStatus"
 #define JSON_VALUE_ERROR_FILE_NOT_FOUND_STR "fileNotFound"
 #define JSON_VALUE_ERROR_FILE_HASH_NOT_FOUND_STR "fileHashNotFound"

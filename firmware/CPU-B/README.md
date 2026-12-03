@@ -721,6 +721,22 @@ wait: the completion event is noticed by the CPU-C reader in the main loop.
 work area skips galvo blocks: their coordinates are scan-field millimetres, and a 170 mm field
 position would otherwise fail a 143 mm machine envelope for a move the gantry never makes.
 
+**When a galvo block is refused.** CPU-C ends a scan with one of four events, and only two of
+them release the hold: `layerComplete` and `programComplete`. The third is `scanPaused`. The
+fourth is `scanError`, which means CPU-C refused the program — today the only cause is an `S`
+word outside 0–100 (see `firmware/CPU-C/README.md`, *Beam control*). CPU-B does not wait for a
+scan that is never coming: it calls `stopJobWithReset()` — which also sends `abortLayer` and
+`clearLayer`, so the half-consumed layer cannot be resumed into — and pushes
+
+```json
+{"type":"jobAborted","result":"failure","error":"scanError"}
+```
+
+`jobAborted` is unsolicited, unlike the ack of a `stopJobReset` command, so a client must
+handle it arriving at any time during a job. CPU-C's own `scanError` line is also forwarded to
+USB verbatim and carries the `byteOffset` of the refused line. A job stopped this way has left
+a partly-scanned layer on the bed; it is not resumable.
+
 `firmware/CPU-C/examples/blocks.nc` is a two-layer example in this dialect, with the stage
 and the galvo taking turns. `firmware/CPU-C/examples/galvo_only.nc` is the mirrors on their
 own: one `M611` and no `M610` anywhere, for watching `GX`/`GY` move while the gantry provably
