@@ -26,7 +26,7 @@ from slicer.params import (LAYER_HEIGHT_MM_RANGE as _LH_RANGE,
                            LAYER_HEIGHT_MM_TYPICAL as _LH_TYPICAL)
 
 from ui.scale import fs, px, autoscale
-from ui.theme import BORDER, LIGHT, PANEL, TXT, TXT2, TXT3, WHITE
+from ui.theme import BORDER, LIGHT, PANEL, TXT, TXT2, TXT3, WHITE, combo_popup_ss
 from ui.widgets import lbl, toggle_switch
 
 #: See the note in ``_number_control``: millimetres are not a place for the
@@ -324,7 +324,7 @@ class _Group(QWidget):
                 background: {LIGHT}; color: {TXT3};
             }}
             QComboBox::drop-down {{ border: none; width: {px(16)}px; }}
-        """)
+        """ + combo_popup_ss())
 
     # ── values ──────────────────────────────────────────────────────────────
 

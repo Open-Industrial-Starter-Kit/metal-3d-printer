@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui.scale import fs, px, bind
+from ui.theme import combo_popup_ss
 
 #: The four reconstruction methods, in `method_idx` order — the index the
 #: algorithm switches on, so the order is not cosmetic.
@@ -573,7 +574,11 @@ class ReconPanel(QWidget):
         self._method.setStyleSheet(
             f"QComboBox {{ background: #2E2E33; color: #E8EAF0; border: none; "
             f"border-radius: {px(6)}px; padding: {px(5)}px; "
-            f"font-size: {fs(11)}px; }}")
+            f"font-size: {fs(11)}px; }}"
+            # The drop-down is a separate window and does not inherit the dark
+            # colours above, so it has to be told them -- see combo_popup_ss.
+            + combo_popup_ss(bg="#2E2E33", fg="#E8EAF0", border="#43434B",
+                             sel_bg="#4A4A55", sel_fg="#FFFFFF"))
 
 
 # ── a helper process with no Qt in it ───────────────────────────────────────

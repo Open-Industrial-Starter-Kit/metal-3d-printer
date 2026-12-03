@@ -39,7 +39,7 @@ from slicer import (job, model as model_mod, post as post_mod,
 from ui.layer_range import LayerRange
 from ui.scale import fs, px, autoscale
 from ui.theme import (BORDER, ERR_C, LIGHT, PANEL, RUN_C, TXT, TXT2, TXT3,
-                      WARN_C, WHITE)
+                      WARN_C, WHITE, combo_popup_ss)
 from ui.widgets import btn, card, hline, lbl
 from ui.slicer_form import SettingsForm
 
@@ -545,7 +545,8 @@ class SlicerPanel(QWidget):
                 f"QComboBox {{ background: {WHITE}; border: 1px solid {BORDER};"
                 f" border-radius: {px(4)}px; padding: {px(1)}px {px(6)}px;"
                 f" font-size: {fs(12)}px; }}"
-                f"QComboBox::drop-down {{ border: none; width: {px(16)}px; }}")))
+                f"QComboBox::drop-down {{ border: none; width: {px(16)}px; }}"
+                + combo_popup_ss())))
         self._profile_box.activated.connect(self._on_profile_chosen)
         h.addWidget(self._profile_box)
 
