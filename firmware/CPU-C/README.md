@@ -130,6 +130,13 @@ CPU-C's command set, so the two can be extended independently.
 | `{"type":"serialPing"}` | `"result":"success"` |
 | `{"type":"get","getType":"getFirmwareVersion"}` | `"firmwareVersion":"0.1.0-bringup"` |
 | `{"type":"get","getType":"getStatus"}` | `firmwareVersion`, `galvoStreaming`, `galvoPower`, `laserInterlock`, `laserMainPower`, `laserRemoteOn`, `galvoX`, `galvoY`, `shape`, `numPoints`, `uptimeMs` |
+
+`getStatus` is the longest reply this API builds: 319 characters of body at idle, which
+overflowed a `char body[320]` and silently truncated the last field — `uptimeMs` read `2`
+for a board that had been up for hours, which is a convincing way to misread a reboot that
+never happened. The buffer is 384 now. Any field added here must be checked against it;
+`snprintf` truncates without a word, and `api_send` adds the closing brace itself, so a cut
+reply still *looks* like well-formed JSON.
 | `{"type":"get","getType":"getDebuggingSettings"}` | `debuggingBase`, `enableJsonResponse` |
 | `{"type":"get","getType":"getLayerInfo"}` | layer buffer state - see below |
 | `{"type":"get","getType":"getPsramInfo"}` | `psramAvailable`, `psramSizeBytes`, `readbackOk`, `csPin` |
@@ -670,6 +677,13 @@ denominator can only make a stale file *hotter*, refusing is the only safe direc
 mistake to fail in. If a job stops with `scanError` on its first `M3`, the file is on the old
 scale — divide its `S` words by ten.
 
+**The SD card keeps its own copies, and rewriting the files here does not touch them.** The
+whole example set was re-uploaded on 2026-12-03 for exactly this reason: every job on the
+card still carried `S800` from before the rescale, so each one jumped to its first `G0` and
+stopped. The symptom reads as a hardware fault — "it worked yesterday, now the galvo moves
+once and stops" — and nothing about it points at the card being a stale copy of the repo.
+After any change to the dialect or the scales, re-upload.
+
 
 ## Building
 
@@ -677,6 +691,24 @@ scale — divide its `S` words by ten.
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
+
+**The BOOTSEL button is not needed.** `pico_enable_stdio_usb` brings in the SDK's
+reset-via-baud, so opening CPU-C's USB port at **1200 baud** and closing it drops the board
+into the bootloader and `/Volumes/RP2350` appears a few seconds later — flashing is then a
+file copy, with no hands on the machine:
+
+```bash
+python3 -c 'import serial,time; s=serial.Serial("/dev/cu.usbmodem1101",1200); time.sleep(0.3); s.close()'
+until [ -d /Volumes/RP2350 ]; do sleep 1; done
+cp build/galvo_test.uf2 /Volumes/RP2350/
+```
+
+CPU-B is the same idea through PlatformIO, which does the reset itself:
+`pio run -t upload --upload-port /dev/cu.usbmodem1401`. Port numbers move with USB
+enumeration — tell the two apart by asking: CPU-C stamps every reply `"from":"cpuc"`.
+
+Resetting CPU-C opens all its relays and zeroes `galvoX`/`galvoY`, so a reflash is also the
+quickest way to put the laser outputs back in their boot-safe state.
 
 Produces `build/galvo_test.uf2`. Copy it to the CPU-C USB-C port in BOOTSEL
 mode.

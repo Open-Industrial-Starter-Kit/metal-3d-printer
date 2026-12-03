@@ -926,12 +926,40 @@ void readFromUSB() {
 
         }
 
-        USBLineArray[USBLinePos] = bufferCharUSB;
-        ++USBLinePos;
+        // Bounds FIRST: this wrote at USBLinePos and incremented unconditionally, so a
+        // client line longer than LINE_BUFFER_CHARACTERS ran straight off the end of
+        // USBLineArray and corrupted whatever followed it in RAM -- silent, and it
+        // presented as lost data rather than as an error. An fcl upload chunk is the
+        // easy way to reach it: CPU-B's own README quotes a ~7 KB chunk ceiling, which
+        // is the WebSocket reassembly buffer, while this path has only 5000 chars.
+        //
+        // An over-long line is dropped whole, because half a JSON object is not worth
+        // parsing, and the client is told rather than left to infer it from a file that
+        // never finalises.
+        if (USBLinePos >= LINE_BUFFER_CHARACTERS - 1) {
 
-        if (bufferCharUSB == NEWLINE) {
-          handleUSBLine();
-          resetUSBLine();
+          if (bufferCharUSB == NEWLINE) {
+            resetUSBLine();
+            // handleUSBLine() does this first thing, and it is skipped here, so the
+            // reply would otherwise go to whichever source was served last.
+            currentInputSource = INPUT_SOURCE_USB;
+            clearResponseJsonBuffer();
+            responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_FAILURE_STR;
+            responseJsonBuffer[JSON_KEY_ERROR_STR]  = JSON_VALUE_ERROR_LINE_TOO_LONG_STR;
+            serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
+            sendJsonResponse();
+          }
+
+        } else {
+
+          USBLineArray[USBLinePos] = bufferCharUSB;
+          ++USBLinePos;
+
+          if (bufferCharUSB == NEWLINE) {
+            handleUSBLine();
+            resetUSBLine();
+          }
+
         }
 
   }
@@ -967,7 +995,20 @@ void readFromCPUC(){
     // Assemble the line as it goes past, so a scan finishing is noticed here
     // rather than having to be polled for. layerComplete ends a galvo block at
     // an M600 (the recoat waits); programComplete ends the layer buffer.
-    if (bufferCharCPUC == NEWLINE || bufferCharCPUC == RETURN) {
+    //
+    // Handled on the NEWLINE only, never on the RETURN, because a handler below may
+    // write JSON of its own to USB. CPU-C ends its JSON with "\r\n", and the echo
+    // above runs before this block in the same iteration -- so triggering on the
+    // RETURN would inject that JSON between the two terminator bytes and glue two
+    // objects onto one line:
+    //
+    //   ..."laserOnDelay":5}{"type":"jobAborted","result":"failure",...}
+    //
+    // A client splitting on NEWLINE then fails to parse either one, which is how a
+    // refused galvo block came to abort the job completely silently. Waiting for the
+    // NEWLINE means the whole terminator has already gone out. CPU-C's debug lines end
+    // in a bare NEWLINE and still work; nothing it sends ends in a bare RETURN.
+    if (bufferCharCPUC == NEWLINE) {
 
       if (cpucEventPos > 0) {
 
@@ -1016,6 +1057,11 @@ void readFromCPUC(){
         cpucEventPos = 0;
       }
 
+    } else if (bufferCharCPUC == RETURN) {
+
+      // Dropped, not buffered and not treated as a terminator: the NEWLINE that
+      // follows it ends the line. See above.
+
     } else if (cpucEventPos < CPUC_REPLY_LINE_CHARS - 1) {
       cpucEventLine[cpucEventPos++] = bufferCharCPUC;
     }
@@ -1047,7 +1093,13 @@ bool waitForCPUCLine(unsigned long timeoutMs) {
       char c = (char)readCPUC;
       serialManager.USBSerialWrite((byte)readCPUC);   // keep the console mirror
 
-      if(c == NEWLINE || c == RETURN) {
+      // NEWLINE only, for the reason given in readFromCPUC(): returning on the
+      // RETURN of CPU-C's "\r\n" would leave the NEWLINE unread, so whatever the
+      // caller writes next lands between the two and two JSON objects share a line.
+      if(c == RETURN)
+        continue;
+
+      if(c == NEWLINE) {
         if(pos == 0)
           continue;                                    // blank line between replies
         cpucReplyLine[pos] = NULL_CHAR;

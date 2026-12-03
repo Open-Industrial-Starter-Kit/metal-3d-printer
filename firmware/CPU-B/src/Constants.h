@@ -595,6 +595,7 @@ enum JsonValueSetType {
 #define GCODE_LAYER_END_MCODE 600
 #define JSON_VALUE_ERROR_UNKNOWN_JSON_COMMAND_TYPE_STR "unknownJsonCommandType"
 #define JSON_VALUE_ERROR_MISSING_JSON_KEY_STR "missingJsonKey"
+#define JSON_VALUE_ERROR_LINE_TOO_LONG_STR "lineTooLong"
 #define JSON_VALUE_ERROR_FILE_CREATION_FAILED_STR "fileCreationFailed"
 #define JSON_VALUE_ERROR_FILE_RENAME_FAILED_STR "fileRenameFailed"
 #define JSON_VALUE_ERROR_FILE_DIMENSIONS_EXCEEDED_STR "fileDimensionsExceeded"

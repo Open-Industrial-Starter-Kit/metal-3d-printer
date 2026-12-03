@@ -737,6 +737,20 @@ handle it arriving at any time during a job. CPU-C's own `scanError` line is als
 USB verbatim and carries the `byteOffset` of the refused line. A job stopped this way has left
 a partly-scanned layer on the bed; it is not resumable.
 
+> **Framing.** `readFromCPUC()` mirrors CPU-C's bytes to USB as they arrive and acts on an
+> assembled line only at its `\n`, never at the `\r` of CPU-C's `\r\n`. Acting on the `\r`
+> put `jobAborted` *between* the two terminator bytes, so it shared a line with the
+> `scanError` event it followed and neither object could be parsed:
+>
+> ```
+> …"laserOnDelay":5}{"type":"jobAborted","result":"failure","error":"scanError"}
+> ```
+>
+> The effect was a galvo block that aborted the job in total silence — no event reached the
+> client at all. `waitForCPUCLine()`, used while `sendFileToCPUC` blocks the main loop, waits
+> for the `\n` for the same reason. Anything added that writes to USB from inside that reader
+> must keep to this rule.
+
 `firmware/CPU-C/examples/blocks.nc` is a two-layer example in this dialect, with the stage
 and the galvo taking turns. `firmware/CPU-C/examples/galvo_only.nc` is the mirrors on their
 own: one `M611` and no `M610` anywhere, for watching `GX`/`GY` move while the gantry provably
@@ -2482,7 +2496,18 @@ File chunks are sent as a JSON line with key "fcl" (USB serial and WebSocket).
   - Blank lines: the splitter collapses empty tokens, so a blank line ("A||B") is NOT counted. Either drop blank lines before computing `filelines` and before chunking (recommended), or do not emit empty tokens. A mismatch here means the file never finalizes and the upload aborts on the chunk-timeout watchdog.
   - A line must not itself contain "|", or it will be over-split (counted as multiple lines), finalizing the file truncated.
 - Send one chunk at a time and wait for its {"result":"success"} response before sending the next. The controller's chunk-activity watchdog aborts the upload if no chunk is processed within FILE_TRANSFER_CHUNK_TIMEOUT_MS (currently 5000 ms).
-- Keep each chunk's full JSON message under ~7 KB. Over WebSocket the controller reassembles fragmented +WS_DATA frames (see [12.4](#124-incoming-message-framing)), but the reassembled message must fit in the 8192-byte buffer.
+- **Chunk size is per transport, and the USB limit is the smaller one.** Over USB serial a
+  line is assembled into `USBLineArray[LINE_BUFFER_CHARACTERS]`, which is **5000 chars** —
+  so keep a chunk's full JSON message under that, with margin. The 8192-byte figure below is
+  the *WebSocket* reassembly buffer and does not apply to USB. The desktop app sends 50
+  G-code lines per chunk (`connection.py`, `_transfer_worker`), roughly 1 KB, which is the
+  size to copy if in doubt.
+  - A line over the USB limit is now answered `{"result":"failure","error":"lineTooLong"}`
+    and dropped whole. Before that check existed it was written past the end of the array:
+    no error, no truncated-line message, just corrupted RAM and silently missing G-code
+    lines, so the upload failed later and inexplicably with `linesRemaining` stuck above
+    zero. If you see that symptom on an older build, the chunks are too big.
+- Over WebSocket the controller reassembles fragmented +WS_DATA frames (see [12.4](#124-incoming-message-framing)), but the reassembled message must fit in the 8192-byte buffer.
 
 **Write behavior:**
 - fcl payload is split by "|" (LINE_CHUNK_SEPARATOR).

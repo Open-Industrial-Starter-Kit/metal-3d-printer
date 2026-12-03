@@ -222,7 +222,7 @@ static void handle_get(api_source_t src, const char *json)
         return;
     }
 
-    char body[320];
+    char body[384];   // 319 chars at idle: getStatus truncated uptimeMs mid-number at 320
 
     if (strcmp(what, "getFirmwareVersion") == 0) {
         snprintf(body, sizeof(body),
