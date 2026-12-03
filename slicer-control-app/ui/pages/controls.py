@@ -458,30 +458,6 @@ class StepSizeRow(QWidget):
         idx = self._group.checkedId()
         return self._values[idx] if 0 <= idx < len(self._values) else 10.0
 
-    def copy_selection_from(self, other: "StepSizeRow") -> None:
-        """Mirror *other*'s current selection (segment or custom step) onto this
-        row. Programmatic setChecked doesn't fire idClicked, so this does not
-        emit value_changed — the caller drives any follow-up refresh."""
-        if other._custom_active and other._custom_value is not None:
-            self._custom_value = other._custom_value
-            self._extra.setText(f"{other._custom_value:g}")
-            if not self._custom_active:
-                self._group.setExclusive(False)
-                checked = self._group.checkedButton()
-                if checked is not None:
-                    checked.setChecked(False)
-                self._group.setExclusive(True)
-                self._custom_active = True
-            self._style_extra()
-        else:
-            idx = other._group.checkedId()
-            b = self._group.button(idx) if idx >= 0 else None
-            if b is not None:
-                if self._custom_active:
-                    self._custom_active = False
-                    self._style_extra()
-                b.setChecked(True)
-
 
 class SpeedRow(QWidget):
     """Slow | Normal | Fast selector — one rounded white pill with the active
@@ -1117,18 +1093,12 @@ class ControlsPage(QWidget):
         sl = QVBoxLayout(self._settings)
         self._sl = sl
 
-        xy_hdr = QHBoxLayout()
-        xy_hdr.addWidget(lbl("XY", sz=14, bold=True))
-        xy_hdr.addStretch()
-        self._link_b = btn("", radius=8, h=28, min_w=32)
-        self._link_b.setToolTip("Link X and Y step sizes")
-        self._link_b.setCheckable(True)
-        self._link_b.setCursor(QCursor(Qt.PointingHandCursor))
-        self._syncing_xy = False
-        self._link_b.toggled.connect(self._on_link_toggled)
-        xy_hdr.addWidget(self._link_b)
-        sl.addLayout(xy_hdr)
-
+        # No "XY" header row here. It carried a bold label and the X/Y step-link
+        # button, and cost a full row of height to say what the X and Y labels on
+        # the step rows immediately below already say. The link button went with
+        # it: linking the two step sizes was a convenience, and paying a
+        # permanent row of vertical space on a page that did not fit the screen
+        # was the wrong trade. Set X and Y separately.
         sl.addWidget(_section_header("Step Size (mm)"))
         self._step_x = StepSizeRow("X", default=3, cmin=0.1, cmax=100.0)   # "10" stays preselected
         self._step_y = StepSizeRow("Y", default=3, cmin=0.1, cmax=100.0)
@@ -1201,9 +1171,6 @@ class ControlsPage(QWidget):
         )
         self._sl.setContentsMargins(px(16), px(16), px(16), px(16))
         self._sl.setSpacing(px(10))
-        self._link_b.setFixedSize(px(34), px(34))
-        self._link_b.setIconSize(QSize(px(16), px(16)))
-        self._refresh_link_look()          # icon + on/off styling (scale-aware)
 
     # ── Real-machine wiring ───────────────────────────────────────────────────
 
@@ -1332,10 +1299,6 @@ class ControlsPage(QWidget):
             row.value_changed.connect(self._refresh_info_boxes)
         for grp in (self._speed_xy._group, self._speed_z._group):
             grp.idClicked.connect(lambda _i: self._refresh_info_boxes())
-        # X/Y step link: while the link button is on, changing one axis mirrors
-        # the other so they stay in sync.
-        self._step_x.value_changed.connect(lambda: self._sync_link("x"))
-        self._step_y.value_changed.connect(lambda: self._sync_link("y"))
         self._refresh_info_boxes()
 
         # ── Run-state gating (Android button-mask parity, App.tsx ~2799) ──
@@ -1718,33 +1681,6 @@ class ControlsPage(QWidget):
         if "my" in pos:
             self._pos_known = True
             self._current_my = float(pos["my"])
-
-    def _on_link_toggled(self, on: bool) -> None:
-        self._refresh_link_look()
-        if on:                       # snap Y to X the moment the axes are linked
-            self._sync_link("x")
-
-    def _sync_link(self, source: str) -> None:
-        """When linked, mirror the just-changed axis onto the other one."""
-        if not self._link_b.isChecked() or self._syncing_xy:
-            return
-        self._syncing_xy = True
-        if source == "x":
-            self._step_y.copy_selection_from(self._step_x)
-        else:
-            self._step_x.copy_selection_from(self._step_y)
-        self._syncing_xy = False
-        self._refresh_info_boxes()
-
-    def _refresh_link_look(self) -> None:
-        """Highlight the link button (blue chain icon) while X/Y are linked."""
-        on = self._link_b.isChecked()
-        self._link_b.setIcon(icons.icon("link", px(16), IDLE_C if on else TXT2))
-        self._link_b.setStyleSheet(
-            f"QPushButton {{ background: {'#E2EEF2' if on else WHITE}; "
-            f"border: 1.5px solid {IDLE_C if on else BORDER}; "
-            f"border-radius: {px(8)}px; }}"
-            f"QPushButton:hover {{ background: #EFEFEF; }}")
 
     def _refresh_info_boxes(self) -> None:
         """Mirror selected step sizes + speed into the jog info boxes."""
