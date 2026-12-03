@@ -1310,6 +1310,7 @@ class ControlsPage(QWidget):
         conn.galvo_power_changed.connect(self._on_galvo_power)
         b["fiber"].clicked.connect(self._on_fiber)
         conn.laser_power_changed.connect(self._on_laser_power)
+        conn.laser_red_light_changed.connect(self._on_red_light_state)
         conn.request_galvo_status(silent=True)
 
         # Reflect machine flags back into the toggles (dry run)
@@ -1501,9 +1502,31 @@ class ControlsPage(QWidget):
         brow.setContentsMargins(px(14), px(6), px(4), 0)
         brow.setSpacing(px(8))
 
-        self._btn_red = btn("Red beam", h=34)
+        # Checkable AND visibly so. btn() styles :hover and :pressed but not
+        # :checked, so this button was toggling with nothing on screen changing
+        # -- it latched, the beam came on, and it still looked exactly like the
+        # off state. Give it its own sheet with a :checked rule.
+        self._btn_red = QPushButton("Red beam")
         self._btn_red.setCheckable(True)
         self._btn_red.setCursor(QCursor(Qt.PointingHandCursor))
+
+        def _red_style(x):
+            x.setMinimumHeight(px(34))
+            x.setStyleSheet(f"""
+                QPushButton {{
+                    background: {WHITE}; color: {TXT};
+                    border: 1px solid {BORDER}; border-radius: {px(8)}px;
+                    padding: {px(2)}px {px(10)}px;
+                }}
+                QPushButton:hover    {{ background: #E0E0E0; }}
+                QPushButton:pressed  {{ background: #D0D0D0; }}
+                QPushButton:checked  {{
+                    background: {ERR_C}; color: {WTXT};
+                    border: 1px solid {ERR_C}; font-weight: bold;
+                }}
+                QPushButton:disabled {{ color: {TXT3}; background: {LIGHT}; }}
+            """)
+        autoscale(self._btn_red, _red_style)
         self._btn_red.toggled.connect(self._on_red_beam)
 
         # Not checkable: there is no "on" state to latch. It emits while held and
@@ -1551,6 +1574,7 @@ class ControlsPage(QWidget):
             self._btn_red.blockSignals(True)
             self._btn_red.setChecked(False)
             self._btn_red.blockSignals(False)
+            self._btn_red.setText("Red beam")
             self._btn_fire.setToolTip(
                 "Laser test: needs the fiber laser powered (run Fiber laser first)")
         else:
@@ -1559,8 +1583,27 @@ class ControlsPage(QWidget):
                 f"app go quiet for {LASER_WATCHDOG_NOTE} ms.")
 
     def _on_red_beam(self, on: bool) -> None:
+        # Label as well as colour. Same reason as the fire button: colour alone
+        # is the one cue somebody can be unable to see, and this one says
+        # whether a beam is leaving the head.
+        self._btn_red.setText("Red beam ON" if on else "Red beam")
         if self._conn is not None:
             self._conn.set_laser_red_light(bool(on))
+
+    def _on_red_light_state(self, on: bool) -> None:
+        """CPU-C's own view of the guide beam, from getStatus.
+
+        The button and the machine can disagree -- a command can be refused,
+        and powering the laser down clears the flag in the firmware without the
+        button hearing about it. The machine wins: this is the only one of the
+        two that knows whether light is actually coming out.
+        """
+        if self._btn_red.isChecked() == on:
+            return
+        self._btn_red.blockSignals(True)      # reflect, do not re-command
+        self._btn_red.setChecked(on)
+        self._btn_red.blockSignals(False)
+        self._btn_red.setText("Red beam ON" if on else "Red beam")
 
     def _sync_fiber_btn(self) -> None:
         # The laser row is gated on exactly this state, so it re-reads here too.

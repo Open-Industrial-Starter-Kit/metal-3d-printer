@@ -619,6 +619,12 @@ class Connection(QObject):
     #: is True once all three relays are closed, False once all three are open,
     #: and None in between -- which is also while a sequence is stepping.
     laser_power_changed       = Signal(object, int)
+
+    #: CPU-C's red guide beam (RED_Ctrl, DB25 17), as the machine reports it
+    #: rather than as the button last left itself. The two can differ: a
+    #: command can be refused, and powering the laser down clears the flag in
+    #: the firmware without the button hearing about it.
+    laser_red_light_changed   = Signal(bool)
     #: CPU-C's commanded mirror position, in mm of scan field: (x, y).
     galvo_position_changed    = Signal(float, float)
     # A job ran to its end: (fileName, run seconds). Not emitted for a job the
@@ -653,6 +659,7 @@ class Connection(QObject):
         #: Last galvoPower CPU-C reported; None until it answers.
         self._galvo_power: bool | None = None
         self._laser_power: bool | None = None
+        self._laser_red: bool = False
         self._laser_seq: int = 0
         #: CPU-C's last reported mirror position (mm of field).
         self._galvo_pos: tuple[float, float] = (0.0, 0.0)
@@ -824,6 +831,11 @@ class Connection(QObject):
         # Silent: a burst refreshes several times a second and would otherwise
         # bury the console it is meant to be watched from.
         self._send_silent({"target": "cpuc", **msg})
+
+    @property
+    def laser_red_light(self) -> bool:
+        """True when CPU-C last reported the red guide beam lit."""
+        return self._laser_red
 
     @property
     def laser_power(self) -> bool | None:
@@ -1599,6 +1611,12 @@ class Connection(QObject):
                 # the interlock closing -- while the operator hears the relay.
                 # Only while a sequence is live, so this adds no idle traffic.
                 QTimer.singleShot(400, lambda: self.request_galvo_status(silent=True))
+
+        if "laserRedLight" in p:
+            red = bool(p["laserRedLight"])
+            if red != self._laser_red:
+                self._laser_red = red
+                self.laser_red_light_changed.emit(red)
 
         if "galvoX" in p and "galvoY" in p:
             try:
