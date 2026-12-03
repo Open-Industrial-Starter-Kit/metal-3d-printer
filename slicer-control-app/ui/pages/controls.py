@@ -207,14 +207,21 @@ class TopActionButton(QPushButton):
         bind(self, self._apply_scale)
 
     def _apply_scale(self, *_):
-        self.setMinimumHeight(px(84))
+        # 84 px tall made these three cards eat an eighth of the page height for
+        # three words, and pushed the rest of the Controls page below the fold on
+        # a laptop screen -- the whole interface had to be scrolled to reach the
+        # jog pad. They are ordinary buttons, not a dashboard; 40 is enough to
+        # hit comfortably, including by touch, and gives the page back its room.
+        # The radius comes down with the height, or a 40 px card with a 16 px
+        # radius reads as a lozenge.
+        self.setMinimumHeight(px(40))
         bg     = WHITE if self._white else PANEL
         border = f"1px solid {BORDER}" if self._white else "none"
         hover  = "#F4F4F4" if self._white else "#D2D2D2"
         press  = "#E8E8E8" if self._white else "#C8C8C8"
         self.setStyleSheet(f"""
             QPushButton {{
-                background: {bg}; border-radius: {px(16)}px; border: {border};
+                background: {bg}; border-radius: {px(10)}px; border: {border};
             }}
             QPushButton:hover   {{ background: {hover}; }}
             QPushButton:pressed {{ background: {press}; }}
@@ -222,7 +229,9 @@ class TopActionButton(QPushButton):
             QPushButton:disabled {{ background: {_DISABLED_BG};
                                     border: 1px solid {_DISABLED_BORDER}; }}
         """)
-        self._lay.setContentsMargins(px(8), px(8), px(8), px(8))
+        # Tighter padding to match the shorter card; without this the layout's
+        # own 8 px top and bottom set a floor the height cannot come under.
+        self._lay.setContentsMargins(px(8), px(3), px(8), px(3))
         self._lay.setSpacing(px(8))
         self._refresh_enabled_look()
 
@@ -230,7 +239,7 @@ class TopActionButton(QPushButton):
         """Dim the icon + label when disabled (child QLabels don't follow the
         button's disabled state on their own)."""
         fg = self._fg if self.isEnabled() else _DISABLED_FG
-        self._il.setPixmap(icons.pixmap(self._icon_name, px(26), fg))
+        self._il.setPixmap(icons.pixmap(self._icon_name, px(20), fg))
         self._tl.setStyleSheet(
             f"background: transparent; border: none; font-size: {fs(15)}px; "
             f"color: {fg};")
