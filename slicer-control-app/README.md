@@ -125,9 +125,15 @@ immediate stop as well, but that is the fast path, not the safety mechanism. See
 it first -- it proves the whole GPIO -> DB25 control chain and its polarity with no
 infrared anywhere.
 
-**The A axis** (powder reservoir on this machine) now shows its position in the right panel
-permanently — it used to appear only in Rotary Mode. Neither A nor B has a jog control; the
-jog pad is X/Y/Z only.
+**A and B now have jog controls**, laid out to match the machine rather than the alphabet.
+**A** is the powder reservoir piston, so it is a vertical column beside Z and shares the Z
+step-size and speed selectors. **B** is the recoater blade, which travels across the bed, so
+it is a horizontal row under the XY pad and has a step row of its own. Both are **tap-only**:
+the firmware has no continuous jog for either, so holding does not start one. They send
+`moveA` and `moveB` — `moveB` works but is undocumented in CPU-B's README.
+
+**The A axis** also shows its position in the right panel permanently — it used to appear
+only in Rotary Mode.
 
 **Not yet connected to this machine at all:** nothing here knows about layers, the galvo,
 the recoater or CPU-C. Driving a build means using CPU-B's `sendFileToCPUC` and CPU-C's

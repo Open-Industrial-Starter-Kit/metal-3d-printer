@@ -1,7 +1,13 @@
 """
 ui/pages/controls.py
-Controls / Home page: jog pad, Z-axis pad, step-size and speed selectors,
+Controls / Home page: XY jog pad, the Z and A columns beside it, the horizontal
+B row beneath it, step-size and speed selectors, the fiber-laser emission test,
 and top action buttons (homing, unlock, soft reset, etc.).
+
+Axis layout follows the machine, not the alphabet. A is the powder reservoir
+piston, so it is a vertical column next to Z and shares the Z step/speed
+selectors. B is the recoater blade, which travels across the bed, so it is a
+horizontal row under the XY pad with a step row of its own.
 """
 
 from PySide6.QtWidgets import (
@@ -629,12 +635,15 @@ class ZPad(QWidget):
         self._info.set_lines([f"Z {step_z}"], speed)
 
 
-class BPad(QWidget):
-    """B-axis jog column (up / info / down), mirroring ZPad.
+class APad(QWidget):
+    """A-axis jog column (up / info / down), mirroring ZPad.
 
-    No top-limit button: that one is Z homing, and B (the blade recoater) has
-    no equivalent. Tap-only in practice -- the firmware has no B-axis jog, so
-    the buttons pass a hold_enabled_fn returning False and stay discrete steps.
+    A is the powder reservoir piston on this machine, so it belongs beside Z:
+    both are vertical, both take the Z step and speed selectors. No top-limit
+    button -- that one is Z homing and the reservoir has no equivalent.
+
+    Tap-only: the firmware has no continuous jog for this axis, so the buttons
+    pass a hold_enabled_fn returning False and stay discrete steps.
     """
 
     def __init__(self):
@@ -643,10 +652,10 @@ class BPad(QWidget):
         grid = QGridLayout(self)
         self._grid = grid
 
-        self._btn_up = JogDirButton("up", "B", size=72)
-        self._btn_down = JogDirButton("down", "B", size=72, label_first=True)
+        self._btn_up = JogDirButton("up", "A", size=72)
+        self._btn_down = JogDirButton("down", "A", size=72, label_first=True)
 
-        self._info = _InfoBox(["B 10"], w=96, h=88)
+        self._info = _InfoBox(["A 10"], w=96, h=88)
 
         grid.addWidget(self._btn_up,   0, 0, Qt.AlignCenter)
         grid.addWidget(self._info,     1, 0, Qt.AlignCenter)
@@ -658,6 +667,44 @@ class BPad(QWidget):
     def _apply_scale(self, *_):
         self._grid.setSpacing(px(6))
         self._grid.setContentsMargins(px(2), px(2), px(2), px(2))
+
+    def set_info(self, step_a: str, speed: str) -> None:
+        self._info.set_lines([f"A {step_a}"], speed)
+
+
+class BPad(QWidget):
+    """B-axis jog row (left / info / right), laid out horizontally.
+
+    B is the recoater blade, and it travels across the bed rather than up and
+    down, so it reads as a horizontal control and sits under the XY jog pad
+    where that travel is. The arrows use JogDirButton's horizontal mode, the
+    same one the pad's own X buttons use, so they match.
+
+    Tap-only, like APad: there is no continuous jog for this axis.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        row = QHBoxLayout(self)
+        self._row = row
+
+        self._btn_left  = JogDirButton("left", "B", size=72, horizontal=True)
+        self._btn_right = JogDirButton("right", "B", size=72, horizontal=True,
+                                       label_first=True)
+
+        self._info = _InfoBox(["B 10"], w=96, h=88)
+
+        row.addWidget(self._btn_left,  0, Qt.AlignVCenter)
+        row.addWidget(self._info,      0, Qt.AlignVCenter)
+        row.addWidget(self._btn_right, 0, Qt.AlignVCenter)
+        row.addStretch(1)
+
+        bind(self, self._apply_scale)
+
+    def _apply_scale(self, *_):
+        self._row.setSpacing(px(6))
+        self._row.setContentsMargins(px(2), px(2), px(2), px(2))
 
     def set_info(self, step_b: str, speed: str) -> None:
         self._info.set_lines([f"B {step_b}"], speed)
@@ -975,14 +1022,27 @@ class ControlsPage(QWidget):
         self._jog_inner = jog_inner
         self._jog_pad = JogPad()
         self._z_pad   = ZPad()
+        self._a_pad   = APad()
         self._b_pad   = BPad()
         self._jog_indent = QSpacerItem(px(56), 0, QSizePolicy.Fixed, QSizePolicy.Minimum)
         jog_inner.addItem(self._jog_indent)   # indent the jog block to the right
         jog_inner.addWidget(self._jog_pad, 0, Qt.AlignTop)
         jog_inner.addWidget(self._z_pad,   0, Qt.AlignTop)
-        jog_inner.addWidget(self._b_pad,   0, Qt.AlignTop)
+        jog_inner.addWidget(self._a_pad,   0, Qt.AlignTop)
         jog_inner.addStretch()
         jog_lay.addLayout(jog_inner)
+
+        # B sits under the XY pad, not beside Z: it is the recoater blade and it
+        # travels across the bed, so it reads as a horizontal control in the same
+        # column as the horizontal travel it belongs to.
+        b_row = QHBoxLayout()
+        self._b_row = b_row
+        self._b_indent = QSpacerItem(px(56), 0, QSizePolicy.Fixed, QSizePolicy.Minimum)
+        b_row.addItem(self._b_indent)
+        b_row.addWidget(self._b_pad, 0, Qt.AlignLeft)
+        b_row.addStretch(1)
+        jog_lay.addLayout(b_row)
+
         jog_lay.addStretch(1)          # push bottom rows to foot of panel
 
         # ── Move-to / sensor-detection area ────────────────────────────────
@@ -1077,12 +1137,22 @@ class ControlsPage(QWidget):
         self._step_z = StepSizeRow("Z", default=5, values=_Z_STEP_VALUES,
                                    cmin=0.01, cmax=50.0, min_seg_w=30)
         sl.addWidget(self._step_z)
-        self._step_b = StepSizeRow("B", default=5, values=_Z_STEP_VALUES,
+        # A is the powder reservoir piston: vertical, same step ladder and the
+        # same speed pill as Z, so it lives in this section with it.
+        self._step_a = StepSizeRow("A", default=5, values=_Z_STEP_VALUES,
                                    cmin=0.01, cmax=100.0)
-        sl.addWidget(self._step_b)
+        sl.addWidget(self._step_a)
         sl.addWidget(_section_header("Speed (mm/s)"))
         self._speed_z = SpeedRow(default=1)
         sl.addWidget(self._speed_z)
+
+        sl.addWidget(hline())
+        sl.addWidget(lbl("B", sz=14, bold=True))
+        sl.addWidget(_section_header("Step Size (mm)"))
+        self._step_b = StepSizeRow("B", default=5, values=_Z_STEP_VALUES,
+                                   cmin=0.01, cmax=100.0)
+        sl.addWidget(self._step_b)
+
         self._build_laser_row(sl)
         sl.addStretch()
 
@@ -1173,6 +1243,10 @@ class ControlsPage(QWidget):
             _move("moveZ", z=round(self._step_z.value() * sign, 4),
                   feed=self._speed_z.feed_mmmin())
 
+        def _jog_a(sign: int) -> None:
+            _move("moveA", a=round(self._step_a.value() * sign, 4),
+                  feed=self._speed_z.feed_mmmin())
+
         def _jog_b(sign: int) -> None:
             _move("moveB", b=round(self._step_b.value() * sign, 4),
                   feed=self._speed_z.feed_mmmin())
@@ -1193,6 +1267,7 @@ class ControlsPage(QWidget):
         z_feed = self._speed_z.feed_mmmin
         jp = self._jog_pad
         zp = self._z_pad
+        ap = self._a_pad
         bp = self._b_pad
 
         self._hold_jogs = [
@@ -1212,11 +1287,16 @@ class ControlsPage(QWidget):
                      lambda: _jog_diag(-1, -_Y)),
             _HoldJog(zp._btn_up,   conn, {"z": +1}, z_feed, lambda: _jog_z(+1)),
             _HoldJog(zp._btn_down, conn, {"z": -1}, z_feed, lambda: _jog_z(-1)),
-            # B is tap-only: the firmware has no B-axis jog, so a hold must not
-            # start one. Same shape the A axis used.
-            _HoldJog(bp._btn_up,   conn, {}, z_feed, lambda: _jog_b(+1),
+            # A and B are both tap-only: the firmware has no continuous jog for
+            # either, so a hold must not start one. Hence hold_enabled_fn=False
+            # and the empty sign dict -- conn.jog() is never reached for these.
+            _HoldJog(ap._btn_up,   conn, {}, z_feed, lambda: _jog_a(+1),
                      hold_enabled_fn=lambda: False),
-            _HoldJog(bp._btn_down, conn, {}, z_feed, lambda: _jog_b(-1),
+            _HoldJog(ap._btn_down, conn, {}, z_feed, lambda: _jog_a(-1),
+                     hold_enabled_fn=lambda: False),
+            _HoldJog(bp._btn_right, conn, {}, z_feed, lambda: _jog_b(+1),
+                     hold_enabled_fn=lambda: False),
+            _HoldJog(bp._btn_left,  conn, {}, z_feed, lambda: _jog_b(-1),
                      hold_enabled_fn=lambda: False),
         ]
 
@@ -1237,7 +1317,8 @@ class ControlsPage(QWidget):
 
         # Info boxes follow the selected step sizes / speed. Step rows notify
         # through value_changed so a custom "…" step refreshes them too.
-        for row in (self._step_x, self._step_y, self._step_z, self._step_b):
+        for row in (self._step_x, self._step_y, self._step_z,
+                    self._step_a, self._step_b):
             row.value_changed.connect(self._refresh_info_boxes)
         for grp in (self._speed_xy._group, self._speed_z._group):
             grp.idClicked.connect(lambda _i: self._refresh_info_boxes())
@@ -1553,8 +1634,9 @@ class ControlsPage(QWidget):
         acting = motion
 
         # Jog pads, step/speed pills
-        for w in (self._jog_pad, self._z_pad, self._b_pad,
-                  self._step_x, self._step_y, self._step_z, self._step_b,
+        for w in (self._jog_pad, self._z_pad, self._a_pad, self._b_pad,
+                  self._step_x, self._step_y, self._step_z,
+                  self._step_a, self._step_b,
                   self._speed_xy, self._speed_z):
             w.setEnabled(motion)
 
@@ -1622,6 +1704,7 @@ class ControlsPage(QWidget):
         self._jog_pad.set_info(_fmt(self._step_x.value()),
                                _fmt(self._step_y.value()), sp)
         self._z_pad.set_info(_fmt(self._step_z.value()), spz)
+        self._a_pad.set_info(_fmt(self._step_a.value()), spz)
         self._b_pad.set_info(_fmt(self._step_b.value()), spz)
 
     def _on_type_coordinates(self) -> None:
