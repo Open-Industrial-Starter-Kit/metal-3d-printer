@@ -288,6 +288,52 @@ where the radius is 48. So the box overhanging is reported as a warning, never a
 refusal — a hard check there would reject parts that slice fine. A part wider
 than the bed is a refusal, because no placement saves it.
 
+## Scaling, mirroring and rotating
+
+`transform.py`, and the bar above the 3D view. A `Transform` is a per-axis scale,
+three mirror flags and three rotation angles, applied scale → mirror → rotate X,
+Y, Z.
+
+**It is applied twice, deliberately.** `Model.transformed()` runs it over the
+triangles for the view, the size line and the bed check; `job.slice_model()` runs
+it again to **bake an STL** that PrusaSlicer is then handed. Both go through the
+same `Transform.apply()`, which is the only reason the preview can be trusted as
+a preview rather than an illustration.
+
+**Why bake rather than pass CLI flags.** PrusaSlicer has `--scale` and
+`--rotate`, so two thirds of this could have been flags. It has **no mirror
+flag**, so some geometry had to be rewritten regardless. The deciding reason is
+different, though: `model_size` is passed to the engine *separately* from the
+file and sets the mask's physical scale, so flags would leave two descriptions of
+one part to keep in step — and a wrong footprint scales every output coordinate
+silently, which is the failure this module's neighbour already warns about.
+Baking leaves one file, measured the way an untouched file is measured.
+
+**A mirror reverses triangle winding, and that is not cosmetic.** Mirroring an
+odd number of axes reverses handedness, so every facet normal ends up pointing
+into the solid. PrusaSlicer decides inside from outside by those normals, and
+hollowing or supports on an inside-out mesh fail in ways that look like a slicer
+bug rather than a bad input. `apply()` reverses the vertex order of every
+triangle when the matrix determinant is negative; two mirrors are a rotation, so
+the winding is left alone there. `test_transform.py` checks all three cases by
+signed volume.
+
+The writer computes facet normals rather than writing zeros, because this build
+of PrusaSlicer refuses an all-zero-normal STL inconsistently and by geometry (see
+*Two things the engine does that look like bugs and are not*).
+
+Rotation is about the mesh's bounding-box centre, so a part turns where it
+stands instead of swinging away from where the operator last saw it.
+
+**STL only**, for the reason in *Reading a model*: the other formats arrive
+without triangles. `can_transform()` is what the interface asks, so a control
+that cannot reach the slicer is never offered.
+
+The baked file goes beside the output as `.<name>.transformed.<digest>.stl` and
+is removed in a `finally`. The digest is `hashlib`, not `hash()` — Python
+randomises string hashing per process, so `hash()` would give a crashed run's
+leftover a new name on every retry and quietly pile up a directory of them.
+
 ## Two things stop a sliced program running today
 
 Both are reported by `post.py` before anything is exported, and neither is

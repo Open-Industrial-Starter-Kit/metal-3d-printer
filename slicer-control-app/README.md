@@ -158,6 +158,36 @@ at the scan paths in the Toolpath view, and then **Save…** or **Send to
 Machine**. Sending hands the program to the same upload queue the Facing program
 uses. Each route keeps its own settings and its own named profiles.
 
+### Scale, mirror and rotate
+
+Above the 3D view: a scale percentage per axis (**uniform** on by default, so one
+number drives all three), **mirror** toggles for X, Y and Z, rotation in degrees
+about each axis, and **Reset**.
+
+Everything follows immediately — the model in the view, the size and layer count
+on the model line, and the bed-fit check, which matters because scaling a part up
+is the easiest way to push it off the bed and being told at the **Slice** instead
+of at the scale wastes the slice. The transform is also shown in words on the
+model line (`scale 200%, mirror Y`) so one left on by accident cannot hide behind
+an unchanged file name.
+
+Scale is a percentage rather than a target size in millimetres because the engine
+is handed a footprint separately from the file and the two must not disagree; see
+[`slicer/transform.py`](slicer/transform.py).
+
+**STL only.** 3MF, OBJ and AMF are measured by PrusaSlicer and arrive without
+triangles, so there is nothing to transform and nothing to draw — the bar
+disables itself and says so. Those formats have no 3D preview either.
+
+A transform does not survive opening another model: the number would still be on
+screen, chosen for a part that is no longer there.
+
+What reaches the slicer is a **baked STL**, written beside the output as
+`.<name>.transformed.<digest>.stl` and deleted when the slice ends, even if it
+fails. That is why the mirror works at all: PrusaSlicer's CLI has no mirror flag.
+A transform that would leave the part with no footprint at all is refused rather
+than sliced.
+
 The slicing engine is OLOS's, vendored and adapted;
 [`slicer/README.md`](slicer/README.md) covers what it is, what had to change,
 and what is still unverified.

@@ -15,6 +15,7 @@ applied to a section that does not exist yet.
 The slicing test needs PrusaSlicer and is skipped without it.
 """
 
+import gc
 import os
 import struct
 import sys
@@ -787,8 +788,191 @@ def cursor_shapes_are_native():
             f"{name}.PAN_CURSOR is {mod.PAN_CURSOR.name}"
 
 
+# ──────────────────────────────────────────────────────────────────────────────
+# The transform bar
+# ──────────────────────────────────────────────────────────────────────────────
+#
+# slicer/test_transform.py covers the geometry. What is tested here is the
+# wiring, which is where this feature can go wrong without looking wrong: the
+# bar reporting a transform the preview does not show, the bed check measuring
+# the file instead of the scaled part, or a scale surviving into the next model.
+
+@check
+def test_the_bar_emits_once_for_a_uniform_scale():
+    """Three spin boxes move, but the panel must see one transform.
+
+    Each emission re-applies the transform to the mesh and redraws, so three
+    would be three redraws of a few hundred thousand triangles for one edit.
+    """
+    from ui.slicer_panel import TransformBar
+    bar = TransformBar()
+    seen = []
+    bar.changed.connect(seen.append)
+    bar._scale[0].setValue(250.0)
+    assert len(seen) == 1, f"{len(seen)} emissions for one edit"
+    assert seen[0].scale == (2.5, 2.5, 2.5), seen[0].scale
+
+
+@check
+def test_unticking_uniform_frees_the_axes():
+    from ui.slicer_panel import TransformBar
+    bar = TransformBar()
+    bar._scale[0].setValue(200.0)
+    bar._uniform.setChecked(False)
+    bar._scale[1].setValue(50.0)
+    assert bar.value().scale == (2.0, 0.5, 2.0), bar.value().scale
+
+
+@check
+def test_reticking_uniform_cannot_leave_a_hidden_distortion():
+    """With the box ticked, one number is shown for three axes -- so ticking it
+    must make that true rather than leaving the other two where they were."""
+    from ui.slicer_panel import TransformBar
+    bar = TransformBar()
+    bar._uniform.setChecked(False)
+    bar._scale[0].setValue(300.0)
+    bar._scale[2].setValue(50.0)
+    bar._uniform.setChecked(True)
+    assert bar.value().scale == (3.0, 3.0, 3.0), bar.value().scale
+
+
+@check
+def test_reset_returns_to_identity_in_one_emission():
+    from ui.slicer_panel import TransformBar
+    bar = TransformBar()
+    bar._scale[0].setValue(400.0)
+    bar._mirror[1].setChecked(True)
+    bar._rotate[2].setValue(90.0)
+    seen = []
+    bar.changed.connect(seen.append)
+    bar.reset()
+    assert len(seen) == 1, f"{len(seen)} emissions for one reset"
+    assert seen[0].is_identity, seen[0]
+
+
+@check
+def test_the_preview_follows_the_transform():
+    """The size line, the shown model and the 3D view all move together."""
+    from ui.slicer_panel import SlicerPanel
+    with tempfile.TemporaryDirectory() as d:
+        stl = os.path.join(d, "box.stl")
+        _box_stl(stl, w=20.0, h=10.0, d=5.0)
+        panel = SlicerPanel(post_mod.GalvoPost(), os.path.join(d, "out"),
+                            profile_root=os.path.join(d, "profiles"))
+        panel.load_model(stl)
+        assert panel._model is not None, "the model was lost during load"
+        assert panel._canvas.has_mesh(), "nothing reached the 3D view"
+
+        panel._xform_bar._scale[0].setValue(200.0)
+        sz = panel._shown.size
+        assert (round(sz.x, 2), round(sz.y, 2), round(sz.z, 2)) == (40, 20, 10), \
+            (sz.x, sz.y, sz.z)
+        assert "scale 200%" in panel._size_lbl.text(), panel._size_lbl.text()
+
+        panel._xform_bar.reset()
+        sz = panel._shown.size
+        assert (round(sz.x, 2), round(sz.y, 2)) == (20, 10), (sz.x, sz.y)
+        panel.shutdown()
+
+
+@check
+def test_a_rotation_swaps_the_footprint():
+    from ui.slicer_panel import SlicerPanel
+    with tempfile.TemporaryDirectory() as d:
+        stl = os.path.join(d, "box.stl")
+        _box_stl(stl, w=20.0, h=10.0, d=5.0)
+        panel = SlicerPanel(post_mod.GalvoPost(), os.path.join(d, "out"),
+                            profile_root=os.path.join(d, "profiles"))
+        panel.load_model(stl)
+        panel._xform_bar._rotate[2].setValue(90.0)
+        sz = panel._shown.size
+        assert (round(sz.x, 2), round(sz.y, 2)) == (10, 20), (sz.x, sz.y)
+        panel.shutdown()
+
+
+@check
+def test_the_bed_check_measures_the_scaled_part():
+    """Scaling a part up is the likeliest way to push it off the bed, and being
+    told at the slice instead of at the scale wastes the slice."""
+    from ui.slicer_panel import SlicerPanel
+    with tempfile.TemporaryDirectory() as d:
+        stl = os.path.join(d, "box.stl")
+        _box_stl(stl, w=20.0, h=10.0, d=5.0)
+        panel = SlicerPanel(post_mod.GalvoPost(), os.path.join(d, "out"),
+                            profile_root=os.path.join(d, "profiles"))
+        panel.load_model(stl)
+        assert not [n for n in panel._notes.notes if n.severity == "fail"], \
+            "a 20 mm part did not fit an empty bed"
+
+        panel._xform_bar._scale[0].setValue(2000.0)
+        fails = [n for n in panel._notes.notes if n.severity == "fail"]
+        assert fails, "scaling to 400 mm raised no failure"
+        assert "400" in fails[0].text, fails[0].text
+
+        panel._xform_bar.reset()
+        assert not [n for n in panel._notes.notes if n.severity == "fail"], \
+            "the failure outlived the scale that caused it"
+        panel.shutdown()
+
+
+@check
+def test_a_transform_does_not_survive_into_the_next_model():
+    """The number would still be on screen, but chosen for a different part."""
+    from ui.slicer_panel import SlicerPanel
+    with tempfile.TemporaryDirectory() as d:
+        a = os.path.join(d, "a.stl")
+        b = os.path.join(d, "b.stl")
+        _box_stl(a, w=20.0, h=10.0, d=5.0)
+        _box_stl(b, w=8.0, h=8.0, d=8.0)
+        panel = SlicerPanel(post_mod.GalvoPost(), os.path.join(d, "out"),
+                            profile_root=os.path.join(d, "profiles"))
+        panel.load_model(a)
+        panel._xform_bar._scale[0].setValue(300.0)
+        assert not panel._xform.is_identity
+
+        panel.load_model(b)
+        assert panel._xform.is_identity, panel._xform
+        assert panel._xform_bar.value().is_identity
+        sz = panel._shown.size
+        assert (round(sz.x, 2), round(sz.y, 2)) == (8, 8), (sz.x, sz.y)
+        panel.shutdown()
+
+
+def _hold_the_garbage():
+    """Turn the cyclic collector off for the run, and say why.
+
+    Every check builds a whole CamPage -- two panels, their GL canvases, their
+    forms -- and drops it. Those trees are reference cycles (Qt parent/child
+    plus the closures in the styling helpers), so only the cyclic collector can
+    free them, and it runs **in whichever thread trips the allocation
+    threshold**. These checks leave PrusaSlicer inspection threads running, so
+    that thread is often not the main one, and a QObject holding a timer
+    destroyed off the main thread corrupts Qt's timer bookkeeping. The symptom
+    is not an error: it is a segmentation fault inside a later check's
+    ``processEvents()``, with nothing to connect it to.
+
+    This surfaced when the transform bar added six QDoubleSpinBoxes per panel.
+    Each carries a cursor-blink timer, which took the suite from no timers at
+    all to about forty being freed off-thread, and from passing to crashing in
+    ``test_slicing_through_the_panel_produces_a_program_and_notes``. The spin
+    boxes only made it visible; anything with a timer would have done, and the
+    hazard was always here.
+
+    Collecting on the main thread between checks fixes that and then breaks
+    something else: it eagerly destroys the offscreen GL canvases the earlier
+    checks leaked, and tearing down a QOpenGL context with none current takes
+    out ``the_three_3d_views_share_one_camera`` instead. Not collecting at all
+    is what the suite did before the bar existed, and it is the right answer
+    for a process that runs forty checks and exits: the pages stay alive to the
+    end, nothing is freed on the wrong thread, and nothing is freed at a moment
+    Qt is not ready for.
+    """
+    gc.disable()
+
+
 def main():
     global _app
+    _hold_the_garbage()
     _app = QApplication.instance() or QApplication([])
     have = prusa_slicer_available()
     failures = skipped = 0
@@ -804,6 +988,7 @@ def main():
             print(f"FAIL  {fn.__name__}: {type(exc).__name__}: {exc}")
         else:
             print(f"ok    {fn.__name__}")
+
     ran = len(CHECKS) - skipped
     tail = f", {skipped} skipped (no PrusaSlicer)" if skipped else ""
     print(f"\n{ran - failures}/{ran} passed{tail}")

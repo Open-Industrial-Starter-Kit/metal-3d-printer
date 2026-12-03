@@ -29,11 +29,12 @@ from PySide6.QtWidgets import (
     QWidget, QFrame, QVBoxLayout, QHBoxLayout, QLabel, QProgressBar,
     QFileDialog, QSizePolicy, QSplitter, QMessageBox, QStackedWidget,
     QButtonGroup, QPushButton, QScrollArea, QComboBox, QInputDialog,
-    QLineEdit,
+    QLineEdit, QDoubleSpinBox, QCheckBox,
 )
 
 from slicer import (job, model as model_mod, post as post_mod,
-                    preview as preview_mod, profiles as profiles_mod)
+                    preview as preview_mod, profiles as profiles_mod,
+                    transform as transform_mod)
 
 from ui.layer_range import LayerRange
 from ui.scale import fs, px, autoscale
@@ -50,13 +51,15 @@ class _SliceTask(QThread):
     done = Signal(object)          # slicer.post.PostResult
     failed = Signal(str)
 
-    def __init__(self, model_path, out_path, settings, post, envelope=None):
+    def __init__(self, model_path, out_path, settings, post, envelope=None,
+                 transform=None):
         super().__init__()
         self._model_path = model_path
         self._out_path = out_path
         self._settings = settings
         self._post = post
         self._envelope = envelope
+        self._transform = transform
         self.summary = None
 
     def run(self):
@@ -64,7 +67,8 @@ class _SliceTask(QThread):
             self.summary = job.slice_model(
                 self._model_path, self._out_path,
                 overrides=self._settings,
-                on_progress=lambda i, n: self.progress.emit(i, n))
+                on_progress=lambda i, n: self.progress.emit(i, n),
+                transform=self._transform)
             with open(self._out_path) as f:
                 raw = f.read()
             result = self._post.process(raw, self._settings, self._envelope)
@@ -148,6 +152,235 @@ class _NoteList(QFrame):
         self.show_notes([])
 
 
+class TransformBar(QFrame):
+    """Scale, mirror and rotate, beside the 3D view.
+
+    Emits :attr:`changed` with a :class:`slicer.transform.Transform` whenever
+    anything moves. The panel owns no model: it reports what the operator asked
+    for and lets :class:`SlicerPanel` decide what that means, which keeps the
+    preview and the slice reading one value.
+
+    Two rows, deliberately. This sits above a 3D view on a page that already
+    had to be fought for vertical space, and the full PrusaSlicer object
+    manipulator -- position, three scale modes, size in millimetres -- would
+    cost four or five. Scale as a percentage, mirror as three toggles and
+    rotation in degrees is the part that changes what gets built.
+
+    Scale is a percentage rather than a target size in millimetres because the
+    engine is told a footprint it must not disagree with (see
+    ``slicer/transform.py``): a percentage composes with whatever the file
+    measures, while a millimetre target invites an operator to type a number
+    the mesh cannot have and wonder why the part is wrong.
+    """
+
+    changed = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        v = QVBoxLayout(self)
+        autoscale(self, lambda x: (
+            x.layout().setContentsMargins(px(6), px(4), px(6), px(4)),
+            x.layout().setSpacing(px(3))))
+        self.setStyleSheet(
+            f"TransformBar {{ background: {LIGHT}; border: 1px solid {BORDER};"
+            f" border-radius: {px(6)}px; }}")
+
+        self._emitting = True
+
+        # ── row 1: scale ────────────────────────────────────────────────────
+        r1 = QHBoxLayout()
+        r1.setSpacing(px(4))
+        r1.addWidget(self._tag("Scale"))
+        self._scale = []
+        for axis in transform_mod.AXES:
+            r1.addWidget(self._tag(axis, dim=True))
+            b = QDoubleSpinBox()
+            # 1..2000 %, not an open range. Twenty times is already far past
+            # anything a 96 mm bed will take -- the bed check refuses it long
+            # before the engine sees it -- and the cap keeps the widest value
+            # ("2000.0%") inside its box, which an unbounded one did not.
+            b.setRange(1.0, 2000.0)
+            b.setDecimals(1)
+            b.setValue(100.0)
+            b.setSuffix("%")
+            b.setKeyboardTracking(False)
+            autoscale(b, self._style_scale_box)
+            b.valueChanged.connect(self._on_scale_changed)
+            self._scale.append(b)
+            r1.addWidget(b)
+
+        # Uniform is ON by default, and named rather than drawn as a chain
+        # link: a chain says "these are joined" but not which way the joining
+        # runs, and getting it wrong on a 3D model does not look like a
+        # mistake -- it looks like a badly made part.
+        self._uniform = QCheckBox("uniform")
+        self._uniform.setChecked(True)
+        self._uniform.setToolTip(
+            "Scale all three axes together. Off, each axis scales on its own, "
+            "which distorts the part.")
+        autoscale(self._uniform, lambda x: x.setStyleSheet(
+            f"QCheckBox {{ font-size: {fs(11)}px; color: {TXT2}; }}"))
+        self._uniform.toggled.connect(self._on_uniform_toggled)
+        r1.addWidget(self._uniform)
+        r1.addStretch(1)
+        v.addLayout(r1)
+
+        # ── row 2: mirror, rotate, reset ────────────────────────────────────
+        r2 = QHBoxLayout()
+        r2.setSpacing(px(4))
+        r2.addWidget(self._tag("Mirror"))
+        self._mirror = []
+        for axis in transform_mod.AXES:
+            b = QPushButton(axis)
+            b.setCheckable(True)
+            b.setCursor(QCursor(Qt.PointingHandCursor))
+            b.setToolTip(f"Flip the model through its {axis} centre")
+            autoscale(b, self._style_toggle)
+            b.toggled.connect(self._emit)
+            self._mirror.append(b)
+            r2.addWidget(b)
+
+        r2.addSpacing(px(10))
+        r2.addWidget(self._tag("Rotate"))
+        self._rotate = []
+        for axis in transform_mod.AXES:
+            r2.addWidget(self._tag(axis, dim=True))
+            b = QDoubleSpinBox()
+            # Wrapping, so dragging past 360 comes back to 0 instead of
+            # stopping: an operator turning a part does not want a wall.
+            b.setRange(-360.0, 360.0)
+            b.setWrapping(True)
+            b.setDecimals(0)
+            b.setSingleStep(90.0)
+            b.setValue(0.0)
+            b.setSuffix("\u00b0")
+            b.setKeyboardTracking(False)
+            autoscale(b, self._style_box)
+            b.valueChanged.connect(self._emit)
+            self._rotate.append(b)
+            r2.addWidget(b)
+
+        r2.addStretch(1)
+        self._reset_btn = QPushButton("Reset")
+        self._reset_btn.setCursor(QCursor(Qt.PointingHandCursor))
+        self._reset_btn.setToolTip("Back to the model as the file holds it")
+        autoscale(self._reset_btn, self._style_toggle)
+        self._reset_btn.clicked.connect(self.reset)
+        r2.addWidget(self._reset_btn)
+        v.addLayout(r2)
+
+        self._note = lbl("", sz=11, color=TXT3)
+        self._note.setVisible(False)
+        v.addWidget(self._note)
+
+    # ── styling ─────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _tag(text, dim=False):
+        return lbl(text, sz=11, color=(TXT3 if dim else TXT2),
+                   bold=not dim)
+
+    @staticmethod
+    def _style_scale_box(x):
+        # Wider than the rotation boxes on purpose: a scale can reach four
+        # digits and a decimal ("1250.5%"), and at the rotation width the
+        # suffix was cut off -- a clipped percent sign on a number that
+        # resizes the part is not a cosmetic defect.
+        TransformBar._style_box(x)
+        x.setFixedWidth(px(96))
+
+    @staticmethod
+    def _style_box(x):
+        x.setMinimumHeight(px(24))
+        x.setFixedWidth(px(74))
+        x.setStyleSheet(f"""
+            QDoubleSpinBox {{
+                background: {WHITE}; border: 1px solid {BORDER};
+                border-radius: {px(4)}px; padding: {px(1)}px {px(3)}px;
+                font-size: {fs(11)}px; color: {TXT};
+            }}
+            QDoubleSpinBox:disabled {{ background: {LIGHT}; color: {TXT3}; }}
+        """)
+
+    @staticmethod
+    def _style_toggle(x):
+        x.setFixedHeight(px(24))
+        x.setMinimumWidth(px(30))
+        x.setStyleSheet(f"""
+            QPushButton {{
+                background: {WHITE}; border: 1px solid {BORDER};
+                border-radius: {px(4)}px; font-size: {fs(11)}px; color: {TXT};
+                padding: 0 {px(6)}px;
+            }}
+            QPushButton:checked {{
+                background: {RUN_C}; border-color: {RUN_C}; color: {WHITE};
+                font-weight: 600;
+            }}
+            QPushButton:disabled {{ background: {LIGHT}; color: {TXT3}; }}
+        """)
+
+    # ── behaviour ───────────────────────────────────────────────────────────
+
+    def _on_uniform_toggled(self, on):
+        if on:
+            # Adopt X for all three, so ticking the box cannot silently leave
+            # a distortion in place that the single visible number denies.
+            self._set_all_scales(self._scale[0].value())
+        self._emit()
+
+    def _on_scale_changed(self, value):
+        if self._uniform.isChecked():
+            self._set_all_scales(value)
+        self._emit()
+
+    def _set_all_scales(self, value):
+        was, self._emitting = self._emitting, False
+        try:
+            for b in self._scale:
+                b.setValue(value)
+        finally:
+            self._emitting = was
+
+    def value(self):
+        """The transform the controls currently describe."""
+        return transform_mod.Transform(
+            scale=tuple(b.value() / 100.0 for b in self._scale),
+            mirror=tuple(b.isChecked() for b in self._mirror),
+            rotate=tuple(b.value() for b in self._rotate))
+
+    def _emit(self, *_):
+        if self._emitting:
+            self.changed.emit(self.value())
+
+    def reset(self):
+        """Back to identity, emitting once rather than per control."""
+        was, self._emitting = self._emitting, False
+        try:
+            for b in self._scale:
+                b.setValue(100.0)
+            for b in self._mirror:
+                b.setChecked(False)
+            for b in self._rotate:
+                b.setValue(0.0)
+            self._uniform.setChecked(True)
+        finally:
+            self._emitting = was
+        self._emit()
+
+    def set_available(self, ok, reason=""):
+        """Enable or disable the whole bar, saying why when disabled.
+
+        Called with False for a model this cannot transform -- anything but an
+        STL -- because a control that cannot reach the slicer should not look
+        as though it can.
+        """
+        for b in (*self._scale, *self._mirror, *self._rotate,
+                  self._uniform, self._reset_btn):
+            b.setEnabled(ok)
+        self._note.setText(reason)
+        self._note.setVisible(bool(reason))
+
+
 class SlicerPanel(QWidget):
     """A whole slicer: model, settings, slice, and the two ways out."""
 
@@ -170,6 +403,17 @@ class SlicerPanel(QWidget):
         self._profiles = profiles_mod.ProfileStore(
             profile_root or default_profile_root(), post.suffix)
         self._model = None
+        #: The model as the transform bar leaves it: what the view
+        #: draws, what the bed check measures, what the size line
+        #: reports. ``_model`` stays the file as opened, because its
+        #: ``.path`` is what gets sliced and what the inspector keys on.
+        self._shown = None
+        self._xform = transform_mod.IDENTITY
+        #: Warnings that belong to the model itself, kept apart from the ones
+        #: the transform produces so a scale can be re-checked without losing
+        #: them. Initialised here because the transform bar emits on reset,
+        #: which can happen before the first model has finished loading.
+        self._base_notes = []
         self._task = None
         self._inspect = None
         self._result = None
@@ -465,6 +709,13 @@ class SlicerPanel(QWidget):
 
         v.addWidget(self._build_view_switch())
 
+        # Above the view, not below it: it acts on what is drawn, and the notes
+        # box below already moves as warnings come and go.
+        self._xform_bar = TransformBar()
+        self._xform_bar.changed.connect(self._on_transform_changed)
+        self._xform_bar.set_available(False, "Open an STL to scale, mirror or rotate it")
+        v.addWidget(self._xform_bar)
+
         self._views = QStackedWidget()
         self._canvas = MeshCanvas(diag=100.0)
         self._canvas.set_message("Open a model to see it")
@@ -636,21 +887,32 @@ class SlicerPanel(QWidget):
             self._fail(f"Could not read {os.path.basename(path)}: {exc}")
             return
 
+        # A new file starts untransformed. Carrying the previous model's scale
+        # over would be a trap: the number would still be showing, but against
+        # a part it was never chosen for.
+        #
+        # Cleared BEFORE the reset, and the new model adopted after it, so that
+        # reset()'s signal lands while there is no model to act on. Otherwise
+        # it redraws and re-checks the outgoing part, which is about to be
+        # replaced -- and on the very first load it ran before there was
+        # anything to redraw at all.
+        self._model = None
+        self._xform_bar.reset()
+
         self._model = m
         self._result = None
         self._out_path = None
         self._model_lbl.setText(m.name)
-        self._refresh_model_line()
+        can = transform_mod.can_transform(path) and m.has_mesh
+        self._xform_bar.set_available(
+            can, "" if can else
+            f"{os.path.splitext(path)[1].lower() or 'This format'} cannot be "
+            f"transformed here: scale, mirror and rotate need an STL's "
+            f"triangles, and this one is measured by PrusaSlicer instead.")
 
-        verts, tris = m.display_mesh()
-        if verts is not None:
-            self._canvas.set_diagonal(m.diagonal)
-            self._canvas.set_mesh(verts, tris, None)
-        else:
-            self._canvas.set_mesh(None, [], None)
-            self._canvas.set_message(
-                f"{m.name} has no preview\n"
-                f"(measured by PrusaSlicer; only STL is drawn here)")
+        self._shown = m
+        self._refresh_model_line()
+        self._draw_model()
 
         notes = []
         for text in m.warnings():
@@ -671,17 +933,73 @@ class SlicerPanel(QWidget):
         self._refresh_actions()
         self._start_inspect(path)
 
+    def _draw_model(self):
+        """Put the currently shown model into the 3D view."""
+        m = self._shown
+        verts, tris = (m.display_mesh() if m is not None else (None, None))
+        if verts is not None:
+            self._canvas.set_diagonal(m.diagonal)
+            self._canvas.set_mesh(verts, tris, None)
+        else:
+            self._canvas.set_mesh(None, [], None)
+            if m is not None:
+                self._canvas.set_message(
+                    f"{m.name} has no preview\n"
+                    f"(measured by PrusaSlicer; only STL is drawn here)")
+
+    def _on_transform_changed(self, xform):
+        """Re-derive everything the transform touches.
+
+        The transform is applied here and *again*, independently, inside
+        ``job.slice_model`` -- once to these triangles for the view, once to a
+        baked STL for the engine. They are the same ``Transform`` run through
+        the same ``apply()``, which is what lets the preview be trusted as a
+        preview rather than an illustration.
+
+        A transform that would collapse the part raises from ``transformed()``;
+        that is reported in the notes and the view is left on the last good
+        geometry rather than blanking, so the operator can see what they are
+        backing out of.
+        """
+        self._xform = xform
+        if self._model is None:
+            return
+        try:
+            self._shown = self._model.transformed(xform)
+        except model_mod.ModelError as exc:
+            self._notes.show_notes(self._base_notes
+                                   + [post_mod.Note("fail", str(exc))])
+            self._refresh_actions()
+            return
+
+        self._refresh_model_line()
+        self._draw_model()
+
+        # The bed check has to follow the transform, not the file: scaling a
+        # part up is the single most likely way to push it off the bed, and
+        # being told at the slice instead of at the scale wastes the slice.
+        notes = list(self._base_notes)
+        status, text = self._shown.bed_fit(
+            self._form.values().get("bed_width", 96))
+        if status != "ok":
+            notes.append(post_mod.Note(
+                "fail" if status == "fail" else "warn", text))
+        self._notes.show_notes(notes)
+        self._refresh_actions()
+
     def _refresh_model_line(self):
-        """The size line, which depends on both the model and a setting."""
-        m = self._model
+        """The size line, which depends on the model, the transform and a setting."""
+        m = self._shown or self._model
         if m is None:
             self._size_lbl.setText("")
             return
         lh = self._form.values().get("layer_height") or 0.05
+        extra = self._xform.summary() if self._xform is not None else ""
         self._size_lbl.setText(
             f"{m.size.x:.1f} × {m.size.y:.1f} × {m.size.z:.1f} mm "
             f"· {m.triangle_count:,} triangles "
-            f"· {m.layer_count(lh):,} layers at {lh:g} mm")
+            f"· {m.layer_count(lh):,} layers at {lh:g} mm"
+            + (f"  ·  {extra}" if extra else ""))
 
     def _start_inspect(self, path):
         """Fetch PrusaSlicer's own report in the background."""
@@ -707,7 +1025,11 @@ class SlicerPanel(QWidget):
             return
         settings = self._form.values()
 
-        status, text = self._model.bed_fit(settings.get("bed_width", 96))
+        # The transformed model, not the file: a scale that pushes the part
+        # off the bed must stop the slice, and self._model knows nothing about
+        # the scale.
+        status, text = (self._shown or self._model).bed_fit(
+            settings.get("bed_width", 96))
         if status == "fail":
             self._fail(text)
             return
@@ -727,7 +1049,7 @@ class SlicerPanel(QWidget):
         self._bar.setRange(0, 0)               # indeterminate until layer one
         self._status.setText("Preparing…")
         self._task = _SliceTask(self._model.path, self._out_path, settings,
-                                self._post)
+                                self._post, transform=self._xform)
         self._task.progress.connect(self._on_progress)
         self._task.done.connect(self._on_done)
         self._task.failed.connect(self._on_failed)

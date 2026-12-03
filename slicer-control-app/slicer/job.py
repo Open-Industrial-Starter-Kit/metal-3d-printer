@@ -22,11 +22,13 @@ blocking function with a callback, not a QThread: the UI wraps it in whatever
 it likes, and tests call it directly.
 """
 
+import hashlib
 import os
 
 from .olos.prusa_slicer import PrusaSlicer
 from .olos.shim import ProgressQueue
 from . import params
+from . import transform as transform_mod
 from .model import (Model, ModelError, ModelSize, load, measure_model,
                    model_bounds, read_stl)
 
@@ -81,17 +83,69 @@ def summarise_gcode(path):
 
 
 def slice_model(model_path, gcode_path, overrides=None, on_progress=None,
-                print_height_limit=None, print_height_lower_limit=None):
+                print_height_limit=None, print_height_lower_limit=None,
+                transform=None):
     """Slice ``model_path`` to ``gcode_path``. Blocking. Returns a summary dict.
 
     ``on_progress(layer_index, total_layers)`` is called once per layer, from
     this thread.
+
+    ``transform`` is an optional :class:`slicer.transform.Transform` -- scale,
+    mirror, rotate from the panel beside the 3D view. A non-identity one is
+    **baked into a temporary STL** which is then sliced and measured in place of
+    the original; see ``slicer/transform.py`` for why that rather than CLI
+    flags. The temporary file is removed afterwards even if slicing raises.
+    Nothing is written for an identity transform, so an untouched model is
+    sliced from exactly the bytes the operator opened.
 
     The result is checked for motion before returning. The engine will happily
     write a header-and-footer-only file when no layer yielded geometry, and
     that is indistinguishable from success at the filesystem level -- a
     well-formed ``.nc`` of a few hundred bytes that would upload, start, and
     print nothing.
+    """
+    baked = None
+    if transform is not None and not transform.is_identity:
+        if not transform_mod.can_transform(model_path):
+            raise SliceFailed(
+                f"{os.path.basename(model_path)} cannot be scaled, mirrored or "
+                f"rotated: that needs an STL. Formats measured by PrusaSlicer "
+                f"arrive without triangles, so there is nothing to transform.")
+        # Beside the output, not in the system temp directory: a slice that
+        # dies leaves this behind, and next to the .nc it is obvious what it
+        # was and safe to delete. The name carries a digest of the transform so
+        # two different scales of one model cannot collide.
+        #
+        # hashlib and not hash(): Python randomises string hashing per process,
+        # so hash() would give a crashed run's leftover a NEW name on every
+        # retry and quietly pile up a directory of them. A digest means a retry
+        # of the same transform overwrites the one file it left.
+        stem = os.path.splitext(os.path.basename(model_path))[0]
+        digest = hashlib.sha1(repr(transform).encode()).hexdigest()[:8]
+        baked = os.path.join(
+            os.path.dirname(os.path.abspath(gcode_path)),
+            f".{stem}.transformed.{digest}.stl")
+        transform_mod.bake(model_path, baked, transform)
+        model_path = baked
+
+    try:
+        return _slice_measured(model_path, gcode_path, overrides, on_progress,
+                               print_height_limit, print_height_lower_limit)
+    finally:
+        if baked:
+            try:
+                os.remove(baked)
+            except OSError:
+                pass
+
+
+def _slice_measured(model_path, gcode_path, overrides, on_progress,
+                    print_height_limit, print_height_lower_limit):
+    """The slice itself, over whatever file it was handed.
+
+    Split out so the measurement and the engine call cannot accidentally see a
+    different path from the one that was baked -- there is exactly one
+    ``model_path`` in scope here, and it is the file on disk.
     """
     size = measure_model(model_path)
     data = params.build_slicing_data(

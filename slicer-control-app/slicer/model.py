@@ -241,6 +241,41 @@ class Model:
         v[:, 2] -= self.lower[2]
         return v, self._tris
 
+    # ── transformed copies ──────────────────────────────────────────────────
+
+    def transformed(self, transform):
+        """A new :class:`Model` with ``transform`` applied to its mesh.
+
+        Returns ``self`` unchanged for an identity, so the common case costs
+        nothing. Size and ``lower`` are recomputed from the transformed
+        triangles, which is what makes the viewer, the bed-fit check and the
+        layer count all follow a scale or a rotation without any of them
+        knowing a transform exists.
+
+        This is the *preview* half of the feature. It does not touch the file,
+        so it is not what gets sliced -- ``job.slice_model`` bakes an STL for
+        that. The two read the same ``Transform`` and apply it with the same
+        code, which is the only reason they can be trusted to agree.
+        """
+        if transform is None or transform.is_identity:
+            return self
+        if not self.has_mesh:
+            raise ModelError(
+                f"{self.name} has no mesh to transform. Scale, mirror and "
+                f"rotate need an STL: this format is measured by PrusaSlicer "
+                f"and arrives without triangles.")
+
+        verts, tris = transform.apply(self._verts, self._tris)
+        lower = verts.min(axis=0)
+        span = verts.max(axis=0) - lower
+        if span[0] <= 0 or span[1] <= 0:
+            raise ModelError(
+                f"{self.name} would have no footprint after this transform "
+                f"({span[0]:.3f} x {span[1]:.3f} mm).")
+        return Model(self.path, ModelSize(*span),
+                     tuple(float(c) for c in lower),
+                     triangles=tris, vertices=verts, info=self.info)
+
     # ── checks ──────────────────────────────────────────────────────────────
 
     def bed_fit(self, bed_width, bed_height=None):
