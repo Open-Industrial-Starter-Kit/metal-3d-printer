@@ -67,7 +67,7 @@ SQUARE_MM = 90.0        # 80..170 across the field
 CIRCLE_R_MM = 40.0
 CIRCLE_SEGMENTS = 72    # 5 degrees per chord, 3.5 mm at r=40
 CROSS_MM = 100.0
-POWER = 800             # S word, same as the other examples
+POWER = 80              # S word, same as the other examples: a PERCENTAGE, so 160 W
 
 
 def square(out, half):

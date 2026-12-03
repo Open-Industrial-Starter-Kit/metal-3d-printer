@@ -15,7 +15,8 @@
 //   F             feed in mm/min; overrides mark_speed for the moves that follow
 //   G90 / G91     absolute / relative
 //   G20 / G21     inches / millimetres
-//   M3 / M4       laser on, power from S (0..1 scaled by GCODE_S_MAX)
+//   M3 / M4       laser on, power from S as a PERCENTAGE (0..100); M4 is a synonym,
+//                 not grbl's dynamic-power mode -- there is no feedrate scaling here
 //   M5            laser off
 //   M600          layer boundary -- see below
 //   ; and ( )     comments
@@ -39,8 +40,25 @@
 // Which M-code ends a layer. Single point of change if the post-processor uses another.
 #define GCODE_LAYER_END_MCODE 600
 
-// S word that means full power. Matches grblHAL's $30 convention.
-#define GCODE_S_MAX 1000.0f
+// S word that means full power.
+//
+// S is a PERCENTAGE, and the chain below it is 1:1 the whole way: s_power becomes the duty
+// cycle on Laser_PWM (GP21), the board's LM358 converter turns duty into 0..10 V, and the
+// RFL-C200A reads 0..10 V on DB25 pin 12 as 0..100 % power (manual Table 2: "0-10V
+// DC=0%-100% power", return on pin 14 AGND). So S70 is 70 % duty is 7 V is 140 W on a
+// 200 W head, with no scaling constant anywhere in between.
+//
+// 100 rather than grbl's usual 1000 so that both lasers on this machine share one scale:
+// the fiber reaches this interpreter inside an M611 block, while the 24 V diode channel
+// reaches grblHAL on CPU-A, whose $30/$31 are set to 100/1 to match. It also matches the
+// JSON API, where laserTest takes power as 10..100.
+//
+// Two numbers worth knowing against this scale:
+//   S10 is the laser's FLOOR, not its minimum useful setting -- Table 3 gives the power
+//        range as 20..200 W, so anything below S10 is under-range and undefined.
+//   S100 is 200 W. There is no headroom above it; see set_power_from_s() on why an S
+//        above full scale is refused rather than clamped.
+#define GCODE_S_MAX 100.0f
 
 typedef enum {
     GCODE_POINT = 0,   // a position was produced

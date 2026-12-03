@@ -128,6 +128,30 @@ static bool word(const char *p, const char *end, char letter, float *out)
     return false;
 }
 
+// S -> s_power, as a fraction of full scale. False means the S is out of range.
+//
+// S is a PERCENTAGE (GCODE_S_MAX = 100) and everything downstream is 1:1 with it -- duty
+// on Laser_PWM, 0..10 V out of the LM358, 0..100 % power at DB25 pin 12. See gcode.h.
+//
+// An out-of-range S is an ERROR, not a clamp, and that is the point of this function
+// existing at all. The three call sites below used to clamp to 1.0f independently, which
+// is exactly what makes a change of scale dangerous: every file written against the old
+// 0..1000 scale carries an S far above full scale, and clamping would have run all of
+// them at 100 % -- 200 W, Class 4 -- without a word to anyone. Refusing means such a file
+// stops on its first M3 and says so, which is the only safe direction for this mistake to
+// fail in, because shrinking the denominator can only ever make a stale file HOTTER.
+//
+// Negative S is refused on the same grounds rather than floored at zero: it means the
+// program is not saying what it thinks it is saying.
+static bool set_power_from_s(float s)
+{
+    if (s < 0.0f || s > GCODE_S_MAX)
+        return false;
+
+    s_power = s / GCODE_S_MAX;
+    return true;
+}
+
 static void begin_move(float nx, float ny, bool rapid)
 {
     s_x0 = s_x; s_y0 = s_y;
@@ -218,11 +242,8 @@ gcode_status_t gcode_next_point(gcode_point_t *out)
             }
             if (m == 3 || m == 4) {
                 s_laser_on = true;
-                if (word(ls, le, 'S', &v)) {
-                    s_power = v / GCODE_S_MAX;
-                    if (s_power < 0.0f) s_power = 0.0f;
-                    if (s_power > 1.0f) s_power = 1.0f;
-                }
+                if (word(ls, le, 'S', &v) && !set_power_from_s(v))
+                    return GCODE_ERROR;
                 continue;
             }
             if (m == 5) { s_laser_on = false; continue; }
@@ -240,11 +261,8 @@ gcode_status_t gcode_next_point(gcode_point_t *out)
                 float nx = s_x, ny = s_y, w;
                 if (word(ls, le, 'X', &w)) nx = s_absolute ? w * s_unit : s_x + w * s_unit;
                 if (word(ls, le, 'Y', &w)) ny = s_absolute ? w * s_unit : s_y + w * s_unit;
-                if (word(ls, le, 'S', &w)) {
-                    s_power = w / GCODE_S_MAX;
-                    if (s_power < 0.0f) s_power = 0.0f;
-                    if (s_power > 1.0f) s_power = 1.0f;
-                }
+                if (word(ls, le, 'S', &w) && !set_power_from_s(w))
+                    return GCODE_ERROR;
                 if (word(ls, le, 'F', &w) && w > 0.0f) s_feed_mm_s = w / 60.0f;
                 begin_move(nx, ny, g == 0);
                 continue;
@@ -256,11 +274,8 @@ gcode_status_t gcode_next_point(gcode_point_t *out)
         if (word(ls, le, 'F', &v) && v > 0.0f) s_feed_mm_s = v / 60.0f;
 
         // a line with an S but no motion word still updates power
-        if (word(ls, le, 'S', &v)) {
-            s_power = v / GCODE_S_MAX;
-            if (s_power < 0.0f) s_power = 0.0f;
-            if (s_power > 1.0f) s_power = 1.0f;
-        }
+        if (word(ls, le, 'S', &v) && !set_power_from_s(v))
+            return GCODE_ERROR;
         // comments and anything unrecognised: move on
     }
 }

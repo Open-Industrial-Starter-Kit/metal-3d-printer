@@ -603,6 +603,18 @@ reproduce or model unless you know what it actually used. Two consequences:
   overrides `markSpeed` per move, so these are the *configured* speeds.
 - `setGalvoSpeeds` with no fields changes nothing and just reports all five.
 
+`scanError` is the fourth way a run can end, alongside those two and `scanPaused`:
+
+```
+{"from":"cpuc","event":"scanError","layer":0,"byteOffset":41,"markSpeed":1000, ...}
+```
+
+It means the interpreter refused the program — today the only cause is an `S` outside
+0–100, see [Beam control](#s-is-a-percentage). The beam is gated off before the event is
+sent. It exists because `GCODE_ERROR` used to fall through to the `programComplete` branch,
+so a refused program reported a *perfect* layer and CPU-B would recoat and move on over
+powder that was never fused.
+
 The compiled defaults are 1000 mm/s marking, 3000 mm/s jumping, and 300/200/50 us of jump,
 mark and laser-on delay. The delays are not padding: a galvo needs a few hundred microseconds
 to settle after a jump, and a mark that starts before the mirror has arrived puts energy in
@@ -618,9 +630,45 @@ The interpreter drives two pins per point, which are the same ones the fiber las
 | GP21 | `Laser_PWM` | power — PWM at ~20 kHz into the LM358 PWM-to-0–10 V converter |
 | GP22 | `Laser_MOD+` | gate — the RFL-C200A's TTL modulation input |
 
-`M3`/`M4` with `S` set the power (`S1000` is full scale), `M5` gates off, and `G0` rapids are
-always gated off regardless. `laser_on_delay_frames` holds the gate shut for the first few
-frames of a mark so the mirrors are moving before energy goes down.
+`M3`/`M4` with `S` set the power, `M5` gates off, and `G0` rapids are always gated off
+regardless. `laser_on_delay_frames` holds the gate shut for the first few frames of a mark so
+the mirrors are moving before energy goes down. `M4` is accepted as a plain synonym for `M3`,
+**not** as grbl's dynamic-power mode: there is no feedrate scaling in this interpreter, so a
+file that uses `M4` expecting power to follow velocity gets constant power through every
+corner.
+
+#### `S` is a percentage
+
+`S` runs **0–100** (`GCODE_S_MAX` in `gcode.h`), and the whole chain is 1:1 with it:
+
+```
+S70  ->  0.70  ->  70 % duty on GP21  ->  7 V out of the LM358  ->  DB25 pin 12  ->  140 W
+```
+
+The laser's own datasheet closes the loop: pin 12 is "0-10V DC=0%-100% power" (manual Table 2,
+return on **pin 14 AGND**, not pin 20), so a percentage of duty is a percentage of rated
+power with no conversion constant anywhere between. On a 200 W head `S100` is 200 W.
+
+Two numbers to keep in mind against that scale:
+
+- **`S10` is the floor, not the minimum useful value.** Table 3 gives the power range as
+  20–200 W, so anything below `S10` is under-range and the laser's behaviour there is not
+  specified. The JSON `laserTest` command enforces the same 10–100 band.
+- **There is no headroom above `S100`.**
+
+100 rather than grbl's conventional 1000 so that both of the machine's lasers share one
+scale: the fiber arrives here inside an `M611` block, while the 24 V diode channel goes to
+grblHAL on CPU-A, whose `$30`/`$31` are set to `100`/`1` to match. Before this they were
+1000 here and grblHAL's default 12000 there — the same `S800` meaning 80 % to the mirrors
+and 6.7 % to the diode.
+
+**An `S` outside 0–100 is refused, not clamped.** The interpreter returns `GCODE_ERROR` and
+the run ends with a `scanError` event carrying the byte offset. This matters most for files
+written against the old 0–1000 scale: clamping would have run every one of them at full
+power on a 200 W Class 4 source without saying anything, and because shrinking the
+denominator can only make a stale file *hotter*, refusing is the only safe direction for the
+mistake to fail in. If a job stops with `scanError` on its first `M3`, the file is on the old
+scale — divide its `S` words by ten.
 
 
 ## Building

@@ -380,6 +380,20 @@ static void run_gcode_frames(PIO pio, uint sm_x, uint sm_y)
             snprintf(body, sizeof(body),
                      "\"event\":\"scanPaused\",\"layer\":%u,\"byteOffset\":%u%s",
                      (unsigned)gcode_layer_index(), (unsigned)gcode_byte_offset(), speeds);
+        } else if (st == GCODE_ERROR) {
+            // A refused program is NOT a finished one. Without this branch GCODE_ERROR fell
+            // into the programComplete case below, so a job that stopped on a bad line told
+            // CPU-B the layer had scanned perfectly -- and CPU-B would recoat and carry on to
+            // the next layer over powder that was never fused. The beam is already gated off
+            // by the laser_apply above; this just stops the lie.
+            //
+            // The byte offset is the useful half of the report: the interpreter refuses an
+            // out-of-range S (see set_power_from_s), and the overwhelmingly likely cause is a
+            // file written for the old 0..1000 S scale, which this points straight at.
+            layer_mark_done();
+            snprintf(body, sizeof(body),
+                     "\"event\":\"scanError\",\"layer\":%u,\"byteOffset\":%u%s",
+                     (unsigned)gcode_layer_index(), (unsigned)gcode_byte_offset(), speeds);
         } else {
             layer_mark_done();
             snprintf(body, sizeof(body), "\"event\":\"programComplete\",\"layer\":%u%s",

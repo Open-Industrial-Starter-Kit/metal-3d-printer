@@ -66,7 +66,7 @@ EDGE_MARGIN = 10.0
 
 #: S word. The laser is not armed by any of this -- Laser_EN is not driven by
 #: the firmware at all -- so this is a PWM setpoint and nothing more.
-POWER = 800
+POWER = 80            # S word: a PERCENTAGE of full scale (GCODE_S_MAX = 100), so 160 W
 
 #: (mm/s, filename suffix). mm/s * 60 is the F word, grbl's mm/min.
 SPEEDS = ((2000, "2k"), (4000, "4k"), (8000, "8k"))
