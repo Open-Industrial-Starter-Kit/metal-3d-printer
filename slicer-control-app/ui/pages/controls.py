@@ -12,7 +12,8 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QSize, QSettings, QTimer, QObject, Signal, QEvent
 from PySide6.QtGui import QCursor, QGuiApplication, QRegion
 
-from ui.theme import BG, PANEL, WHITE, LIGHT, BORDER, TXT, TXT2, TXT3, IDLE_C
+from ui.theme import (BG, PANEL, WHITE, LIGHT, BORDER, TXT, TXT2, TXT3, IDLE_C,
+                      WARN_C, ERR_C, WTXT)
 from ui.widgets import lbl, btn, jog_btn, JogDirButton, hline, rounded_dialog_card
 from ui.scale import fs, px, font, bind, autoscale
 from ui import icons
@@ -841,6 +842,7 @@ class _HoldFire(QObject):
         self._power_fn = power_fn      # () -> power percent
         self._allowed_fn = allowed_fn  # () -> bool, laser powered and idle
         self._firing = False
+        self._btn_ss = button.styleSheet()   # btn()'s themed sheet, to restore
 
         self._refresh = QTimer(button)
         self._refresh.setTimerType(Qt.PreciseTimer)
@@ -870,8 +872,26 @@ class _HoldFire(QObject):
         if self._firing or not self._allowed_fn():
             return
         self._firing = True
+        self._paint(True)
         self._tick()                   # fire immediately, do not wait a tick
         self._refresh.start()
+
+    def _paint(self, hot: bool) -> None:
+        """Make the beam's state unmistakable on the button itself. The label
+        changes as well as the colour: colour alone is the one cue somebody can
+        be unable to see, and this is the control that says whether 200 W of
+        invisible light is leaving the head."""
+        self._btn.setText("EMITTING" if hot else "Laser test")
+        if hot:
+            self._btn.setStyleSheet(
+                f"QPushButton {{ background: {ERR_C}; color: {WTXT}; "
+                f"border: 1px solid {ERR_C}; border-radius: {px(8)}px; "
+                f"font-weight: bold; padding: {px(2)}px {px(10)}px; }}")
+        else:
+            # Put back the exact sheet btn() installed. Not setStyleSheet(""),
+            # which would drop the button to the global theme and leave it
+            # visibly different from the one beside it.
+            self._btn.setStyleSheet(self._btn_ss)
 
     def _tick(self) -> None:
         conn = self._conn_fn()
@@ -889,6 +909,7 @@ class _HoldFire(QObject):
         if not self._firing:
             return
         self._firing = False
+        self._paint(False)
         self._refresh.stop()
         conn = self._conn_fn()
         if conn is not None:
@@ -962,7 +983,6 @@ class ControlsPage(QWidget):
         jog_inner.addWidget(self._b_pad,   0, Qt.AlignTop)
         jog_inner.addStretch()
         jog_lay.addLayout(jog_inner)
-        jog_lay.addLayout(self._build_laser_row())
         jog_lay.addStretch(1)          # push bottom rows to foot of panel
 
         # ── Move-to / sensor-detection area ────────────────────────────────
@@ -1063,6 +1083,7 @@ class ControlsPage(QWidget):
         sl.addWidget(_section_header("Speed (mm/s)"))
         self._speed_z = SpeedRow(default=1)
         sl.addWidget(self._speed_z)
+        self._build_laser_row(sl)
         sl.addStretch()
 
         main_row.addWidget(self._settings, stretch=2)
@@ -1305,43 +1326,110 @@ class ControlsPage(QWidget):
         self._sync_fiber_btn()
         self._sync_gates()
 
-    def _build_laser_row(self) -> QVBoxLayout:
-        """Power slider, red-beam toggle and the hold-to-fire test button.
+    def _build_laser_row(self, sl: QVBoxLayout) -> None:
+        """Fiber-laser emission test: power slider, red-beam toggle, hold-to-fire.
 
-        Sits under the Z and B columns because that is where the other things
-        you hold live, and because it must be gated by the same link and job
-        state the jog pad is.
+        Lives at the foot of the step/speed panel, under the Z and B speed pill,
+        because it is the same kind of control -- a setting you choose before
+        you move something -- and because it must be gated by the same link and
+        job state as everything above it.
         """
-        box = QVBoxLayout()
-        box.setContentsMargins(px(56), px(10), 0, 0)   # line up with the jog block
-        box.setSpacing(px(6))
-        box.addWidget(_section_header("Laser"))
+        sl.addWidget(hline())
+        sl.addWidget(lbl("Fiber laser", sz=14, bold=True))
+        sl.addWidget(_section_header("Emission test power (W)"))
 
+        # ── slider + read-out ───────────────────────────────────────────────
         row = QHBoxLayout()
-        row.setSpacing(px(8))
+        row.setContentsMargins(px(14), 0, px(4), 0)   # line up with the pills above
+        row.setSpacing(px(10))
 
-        # 10% is the bottom of the slider, not 0, because the RFL-C200A's own
+        # 10% is the bottom of the travel, not 0, because the RFL-C200A's own
         # range is 20-200 W (Table 3). Below that the laser is out of spec and
-        # what it does with the setpoint is undefined, so a slider that went to
-        # zero would be offering settings that do not exist. CPU-C refuses them
-        # too -- the limit lives in both places on purpose.
+        # what it does with the setpoint is undefined, so a slider reaching zero
+        # would be offering settings that do not exist. CPU-C refuses them too.
         self._laser_slider = QSlider(Qt.Horizontal)
         self._laser_slider.setRange(10, 100)
         self._laser_slider.setValue(10)
-        self._laser_slider.setFixedWidth(px(190))
+        self._laser_slider.setSingleStep(5)
+        self._laser_slider.setPageStep(10)
+        self._laser_slider.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._laser_slider.valueChanged.connect(self._sync_laser_row)
 
-        self._laser_watts = lbl("20 W", sz=13, bold=True, color=TXT)
-        self._laser_watts.setFixedWidth(px(74))
+        # Explicitly styled, every sub-control of it. An unstyled QSlider inherits
+        # the global "*" rule in theme.global_ss(), which sets a border and radius
+        # on everything -- on a slider that lands on the groove AND the handle AND
+        # the sub-page, so the handle draws as a bordered block that clips at the
+        # ends of a grooveless track. Styling one sub-control is not enough either:
+        # Qt drops to unstyled defaults for any it is not told about, which is the
+        # half-themed look. So: groove, handle, both pages, and the disabled state.
+        def _slider_style(x):
+            x.setFixedHeight(px(26))
+            x.setStyleSheet(f"""
+                QSlider {{ border: none; background: transparent; }}
+                QSlider::groove:horizontal {{
+                    height: {px(6)}px; border-radius: {px(3)}px;
+                    margin: 0 {px(9)}px;               /* room for the handle */
+                    background: {LIGHT}; border: 1px solid {BORDER};
+                }}
+                QSlider::sub-page:horizontal {{
+                    height: {px(6)}px; border-radius: {px(3)}px;
+                    margin: 0 {px(9)}px;
+                    border: 1px solid {BORDER};
+                    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                                                stop:0 {WARN_C}, stop:1 {ERR_C});
+                }}
+                QSlider::add-page:horizontal {{
+                    height: {px(6)}px; border-radius: {px(3)}px;
+                    margin: 0 {px(9)}px;
+                    background: {LIGHT}; border: 1px solid {BORDER};
+                }}
+                /* The groove's 9 px side margins are what keep the handle from
+                   being clipped at the two ends -- Qt travels the handle inside
+                   the groove rect, so without them it is cut in half against the
+                   widget edge at 10% and at 100%, which is exactly where this
+                   control gets left sitting. The handle's own horizontal margin
+                   must stay 0: making it negative to "give it room" pushes it
+                   back outside the widget and clips it again. Measured, both
+                   ends, before and after. */
+                QSlider::handle:horizontal {{
+                    width: {px(16)}px; height: {px(16)}px;
+                    margin: -{px(6)}px 0;
+                    border-radius: {px(9)}px;
+                    background: {WHITE}; border: 2px solid {ERR_C};
+                }}
+                QSlider::handle:horizontal:hover {{ background: {LIGHT}; }}
+                QSlider::handle:horizontal:disabled {{
+                    border: 2px solid {BORDER}; background: {LIGHT};
+                }}
+                QSlider::sub-page:horizontal:disabled {{
+                    background: {BORDER}; border: 1px solid {BORDER};
+                }}
+            """)
+        autoscale(self._laser_slider, _slider_style)
 
-        self._btn_red = btn("Red beam", h=34, min_w=92)
+        self._laser_watts = lbl("20 W", sz=14, bold=True, color=TXT,
+                                align=Qt.AlignRight | Qt.AlignVCenter)
+        self._laser_watts.setFixedWidth(px(56))
+
+        row.addWidget(self._laser_slider, 1)
+        row.addWidget(self._laser_watts)
+        sl.addLayout(row)
+
+        # ── the two buttons ─────────────────────────────────────────────────
+        brow = QHBoxLayout()
+        brow.setContentsMargins(px(14), px(6), px(4), 0)
+        brow.setSpacing(px(8))
+
+        self._btn_red = btn("Red beam", h=34)
         self._btn_red.setCheckable(True)
+        self._btn_red.setCursor(QCursor(Qt.PointingHandCursor))
         self._btn_red.toggled.connect(self._on_red_beam)
 
-        # Not checkable: there is no "on" state to latch. It emits while held
-        # and stops when let go, and a button that could be left looking on
-        # would be lying about a 200 W beam.
-        self._btn_fire = btn("Laser test", h=34, min_w=104, bold=True)
+        # Not checkable: there is no "on" state to latch. It emits while held and
+        # stops when let go, and a button that could be left looking on would be
+        # lying about a 200 W beam.
+        self._btn_fire = btn("Laser test", h=34, bold=True)
+        self._btn_fire.setCursor(QCursor(Qt.PointingHandCursor))
         self._hold_fire = _HoldFire(
             self._btn_fire,
             lambda: self._conn,
@@ -1349,14 +1437,15 @@ class ControlsPage(QWidget):
             self._laser_test_allowed,
         )
 
-        row.addWidget(lbl("Power", sz=13, color=TXT2))
-        row.addWidget(self._laser_slider)
-        row.addWidget(self._laser_watts)
-        row.addWidget(self._btn_red)
-        row.addWidget(self._btn_fire)
-        row.addStretch()
-        box.addLayout(row)
-        return box
+        brow.addWidget(self._btn_red, 1)
+        brow.addWidget(self._btn_fire, 1)
+        sl.addLayout(brow)
+
+        # Start disabled. Both callers of _sync_laser_row bail out when there is
+        # no Connection yet, so without this the page would come up offering a
+        # fire button before it knows anything about the machine -- and the laser
+        # row is the one place where "enabled by default" is the wrong default.
+        self._sync_laser_row()
 
     def _laser_test_allowed(self) -> bool:
         """Emission is offered only with the supply fully up and nothing else
