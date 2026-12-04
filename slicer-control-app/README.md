@@ -175,11 +175,13 @@ at the scan paths in the Toolpath view, and then **Save…** or **Send to
 Machine**. Sending hands the program to the same upload queue the Facing program
 uses. Each route keeps its own settings and its own named profiles.
 
-**Slice floats in the bottom-right of the 3D view**, with its progress bar and
+**Slice floats in the bottom-left of the 3D view**, with its progress bar and
 status line, so the view runs to the bottom of the window instead of stopping
-short for a footer. Bottom-right rather than bottom-left because the axis gizmo
-owns that corner. It stays on the Toolpath view too — re-slicing after a settings
-change is done while looking at the paths the last slice produced.
+short for a footer. It sits under the tool strip, at the far end of the same
+left edge; the axis gizmo was moved to the bottom-right to clear the corner,
+because a button over the gizmo would cover the one thing in the view that says
+which way up the part is. It stays on the Toolpath view too — re-slicing after a
+settings change is done while looking at the paths the last slice produced.
 
 **Save… and Send to Machine sit under the settings column**, stretched to fill
 its width between them. They export what the form describes; across the full
@@ -267,9 +269,10 @@ than sliced.
 
 ### The X/Y/Z indicator
 
-Both 3D views draw a small orientation gizmo in the bottom-left corner: three
+Both 3D views draw a small orientation gizmo in the bottom-right corner: three
 coloured balls on arms, with a faint dot marking each negative direction so the
-axis is still readable when it points straight at the camera.
+axis is still readable when it points straight at the camera. It had the
+bottom-left corner until Slice was moved there.
 
 **This machine is Z-up**, so the blue Z ball is the one pointing at the ceiling.
 OLOS shows green on top because OLOS is Y-up; the colours here are the usual CAD

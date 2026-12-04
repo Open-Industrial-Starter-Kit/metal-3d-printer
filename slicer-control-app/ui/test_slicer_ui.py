@@ -1195,19 +1195,21 @@ def test_the_floating_controls_stay_anchored_as_they_grow():
             _app.processEvents()
             busy = host._action.geometry()
 
-            # Pinned bottom-right: it grows leftward, it does not drift off
+            # Pinned bottom-LEFT: it grows rightward, it does not drift off
             # the corner it is anchored to.
-            assert idle.right() == busy.right(), (idle, busy)
+            assert idle.left() == busy.left(), (idle, busy)
             assert idle.bottom() == busy.bottom(), (idle, busy)
             assert busy.width() > idle.width(), (idle, busy)
             assert busy.right() <= host.width(), (busy, host.width())
 
-            # The strip and the tool row keep the opposite corner, in that
-            # order along the top edge.
+            # The strip and the tool row keep the top edge, in that order
+            # along it. The strip shares the left edge with Slice but sits at
+            # the other end of it, so the two never meet.
             strip, bar = host._strip.geometry(), host._bar.geometry()
             assert strip.top() == bar.top(), (strip, bar)
             assert strip.right() < bar.left(), (strip, bar)
             assert strip.left() > 0 and strip.top() > 0, strip
+            assert strip.bottom() < busy.top(), (strip, busy)
         finally:
             panel.shutdown()
 

@@ -59,12 +59,16 @@ def _project(v, right, up):
 
 
 def draw_axis_gizmo(p, rect, yaw, pitch, radius, margin):
-    """Draw the gizmo into the bottom-left corner of *rect*.
+    """Draw the gizmo into the bottom-right corner of *rect*.
 
     *p* is an active QPainter on the widget; *radius* is the length of one
     axis arm in pixels and *margin* the inset from the widget's edges.
+
+    Bottom-RIGHT, since the Slice button took the bottom-left. The two cannot
+    share a corner: the button would cover the one thing in the view that says
+    which way up the part is.
     """
-    cx = rect.left() + margin + radius
+    cx = rect.right() - margin - radius
     cy = rect.bottom() - margin - radius
     centre = QPointF(cx, cy)
 

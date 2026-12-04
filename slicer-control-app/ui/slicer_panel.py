@@ -712,13 +712,13 @@ class _ViewOverlay(QWidget):
                               max(0, min(b.width(), self.width() - left - m)),
                               b.height())
 
-        # Slice goes bottom-RIGHT. Bottom-left is the axis gizmo's corner, and
-        # a button over it would cover the one thing in the view that says
-        # which way up the part is.
+        # Slice goes bottom-LEFT, under the tool strip that shares that edge.
+        # The axis gizmo moved to the bottom-right to make room: the two cannot
+        # share a corner, because a button over the gizmo would cover the one
+        # thing in the view that says which way up the part is.
         a = self._action.sizeHint()
         aw = min(a.width(), max(0, self.width() - 2 * m))
-        want = QRect(self.width() - m - aw, self.height() - m - a.height(),
-                     aw, a.height())
+        want = QRect(m, self.height() - m - a.height(), aw, a.height())
         # Guarded: setGeometry inside a LayoutRequest can post another one, and
         # an unconditional set would bounce between the two forever.
         if self._action.geometry() != want:
