@@ -43,6 +43,7 @@ from PySide6.QtOpenGL import (
 )
 from PySide6.QtWidgets import QWidget
 
+from ui.pages.axis_gizmo import draw_axis_gizmo
 from ui.pages.orbit_camera import OrbitCamera, PAN_CURSOR  # noqa: F401
 from ui.scale import px
 
@@ -196,7 +197,7 @@ class MeshCanvas(OrbitCamera, QWidget):
         self._message = text
         self.update()
 
-    def set_diagonal(self, diag: float) -> None:
+    def set_diagonal(self, diag: float, keep_view: bool = False) -> None:
         """Re-frame the camera for a differently sized object.
 
         The constructor takes the bounding diagonal because this canvas was
@@ -205,8 +206,16 @@ class MeshCanvas(OrbitCamera, QWidget):
         200 mm part leaves a 5 mm one invisible, so the derived distances are
         recomputed here rather than left to the constructor alone.
 
-        Resets the view, because keeping a zoom level that was meaningful for
-        the previous object's scale is not meaningful for this one.
+        Resets the view by default, because keeping a zoom level that was
+        meaningful for the previous object's scale is not meaningful for this
+        one.
+
+        *keep_view* leaves the camera where the operator put it, for the same
+        reason ``Gcode3DCanvas.set_parsed`` has the flag: the geometry being
+        replaced is *the same object seen differently*, not a new one. Every
+        nudge of a scale box re-enters here, and reframing on each one threw
+        the part back to the home angle mid-edit, so the one thing the
+        operator was trying to look at is the thing they lost.
         """
         self._diag = max(float(diag), 1e-6)
         base = (self._diag / 2) / math.tan(math.radians(_FOV_DEG / 2)) * 1.5
@@ -215,7 +224,19 @@ class MeshCanvas(OrbitCamera, QWidget):
         self._home_dist = base * vlen
         self._min_dist = max(self._diag * 0.08, 0.5)
         self._max_dist = self._diag * 8
-        self.reset_view()
+        if not keep_view:
+            self.reset_view()
+            return
+
+        # Hold the angle and the pan exactly -- seeing the part grow is the
+        # point of the edit -- but keep the distance inside the limits the new
+        # size implies. Scale runs 1..2000 %, a 2000:1 span, so an untouched
+        # distance can end up far outside the new range and the next scroll
+        # would snap the camera without warning. The toolpath canvas does not
+        # need this: a layer-range subset moves the bounds a little, not by
+        # three orders of magnitude.
+        self._dist = min(max(self._dist, self._min_dist), self._max_dist)
+        self.update()
 
     # ── view control (mirrors PlyCanvas so the two feel identical) ───────────
 
@@ -248,6 +269,12 @@ class MeshCanvas(OrbitCamera, QWidget):
         img = self._render_offscreen() if self._vert_count else None
         if img is not None:
             p.drawImage(0, 0, img)
+            # Only over a frame that actually rendered. An orientation gizmo
+            # on an empty view states a heading for nothing, and on the GL
+            # failure message it would sit on top of the text explaining why
+            # there is no picture.
+            draw_axis_gizmo(p, self.rect(), self._yaw, self._pitch,
+                            px(22), px(14))
         else:
             p.setPen(QPen(QColor("#777")))
             p.drawText(self.rect(), Qt.AlignCenter, self._message or "No surface yet")

@@ -5,9 +5,9 @@ Reusable helper factory functions that produce styled PySide6 widgets.
 
 from PySide6.QtWidgets import (
     QLabel, QPushButton, QFrame, QWidget, QVBoxLayout, QHBoxLayout,
-    QGraphicsDropShadowEffect,
+    QGraphicsDropShadowEffect, QSizePolicy,
 )
-from PySide6.QtCore import Qt, QPointF, QByteArray, QRectF
+from PySide6.QtCore import Qt, QEvent, QPointF, QByteArray, QRectF
 from PySide6.QtGui import QCursor, QPainter, QPolygonF, QColor
 from PySide6.QtSvg import QSvgRenderer
 
@@ -50,6 +50,78 @@ def lbl(text, sz=13, bold=False, color=TXT, align=Qt.AlignLeft | Qt.AlignVCenter
     """Create a styled QLabel (font scales with the responsive factor)."""
     w = QLabel(text)
     w.setAlignment(align)
+
+    def style(x):
+        x.setFont(font(sz, bold))
+        x.setStyleSheet(f"color: {color}; background: transparent;")
+
+    return autoscale(w, style)
+
+
+class ElidedLabel(QLabel):
+    """A one-line label that elides its text instead of widening the layout.
+
+    A plain QLabel reports the full width of its text as its *minimum* size
+    hint, so a label whose text changes length changes the minimum width of
+    everything it sits in. The slicer's model line does exactly that -- it
+    carries the file name, the size, the triangle and layer counts and the
+    transform summary -- and appending ``rotate Z 45`` to it widened the
+    header, which raised the whole panel's minimum width, which made the
+    splitter take the difference out of the 3-D view. Rotating the part
+    shifted the interface sideways.
+
+    ``QSizePolicy.Ignored`` makes the layout disregard both hints, so the
+    label takes the space it is given and never asks for more. The text is
+    then elided to that width, and the full string is kept for the tooltip
+    and for :meth:`text`, so callers and tests still read what was set
+    rather than a string with an ellipsis in it. The elide is applied by
+    calling ``QLabel.setText`` -- not by painting the text here -- because
+    the colour comes from a stylesheet, which custom painting would not pick
+    up.
+
+    Give it a stretch factor when adding it to a box layout. With the hints
+    ignored, an unstretched item next to a stretch beside it collapses to
+    nothing.
+    """
+
+    def __init__(self, text=""):
+        super().__init__("")
+        self._full = ""
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.setText(text)
+
+    def setText(self, text):
+        self._full = text or ""
+        self._elide()
+
+    def text(self):
+        """The text as set, not as shown."""
+        return self._full
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._elide()
+
+    def changeEvent(self, ev):
+        super().changeEvent(ev)
+        # The app rescales fonts at runtime; the same string elides
+        # differently once the metrics change.
+        if ev.type() == QEvent.FontChange:
+            self._elide()
+
+    def _elide(self):
+        w = self.width()
+        shown = (self._full if w <= 0
+                 else self.fontMetrics().elidedText(
+                     self._full, Qt.ElideRight, w))
+        QLabel.setText(self, shown)
+        self.setToolTip("" if shown == self._full else self._full)
+
+
+def lbl_elided(text="", sz=13, bold=False, color=TXT):
+    """An :class:`ElidedLabel`, styled like :func:`lbl`."""
+    w = ElidedLabel(text)
+    w.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
 
     def style(x):
         x.setFont(font(sz, bold))

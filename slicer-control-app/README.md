@@ -158,11 +158,71 @@ at the scan paths in the Toolpath view, and then **Save…** or **Send to
 Machine**. Sending hands the program to the same upload queue the Facing program
 uses. Each route keeps its own settings and its own named profiles.
 
+**Slice floats in the bottom-right of the 3D view**, with its progress bar and
+status line, so the view runs to the bottom of the window instead of stopping
+short for a footer. Bottom-right rather than bottom-left because the axis gizmo
+owns that corner. It stays on the Toolpath view too — re-slicing after a settings
+change is done while looking at the paths the last slice produced.
+
+**Save… and Send to Machine sit under the settings column**, stretched to fill
+its width between them. They export what the form describes; across the full
+page width they also sat under the 3D view, which they have nothing to do with.
+
+Slice has **no panel behind it** — the button is a card already, and a second
+one just drew a white box on the viewport. That puts the status line and the
+progress bar straight onto the near-black view, so both take colours that read
+there rather than the page's own.
+
+The floating controls are placed by absolute geometry, so nothing re-fits them
+when their own contents change size. `_ViewOverlay` watches its children for
+`LayoutRequest` and re-anchors on it: the Slice card grows leftward out of its
+corner when a status line appears rather than clipping or drifting off it.
+
 ### Scale, mirror and rotate
 
-Above the 3D view: a scale percentage per axis (**uniform** on by default, so one
-number drives all three), **mirror** toggles for X, Y and Z, rotation in degrees
-about each axis, and **Reset**.
+A vertical **icon strip** floats inside the 3D view at its top-left — scale,
+rotate, mirror, then undo, redo and reset.
+
+The first three are **toggles that open a panel** beside the button that opened
+it: a scale percentage per axis (**uniform** on by default, so one number drives
+all three), rotation in degrees about each axis, or **mirror** toggles for X, Y
+and Z. Pressing the open tool again shuts it, and the view opens with nothing
+over it but the strip. Leaving for the Toolpath view and coming back does not
+re-open a panel that was shut.
+
+The panel hugs whichever tool is open. Worth saying because a `QStackedWidget`
+hints the largest of all its pages, so Mirror's three small buttons came out in
+a box as wide as Scale's three spin boxes until only the current page was
+allowed to carry a size.
+
+Strip and panel float *over* the viewport rather than sitting above it, the way
+OLOS does it: the model view is the one thing on this page that wants every pixel, and a
+strip plus a control row stacked above it took a fifth of the height. They are
+ordinary child widgets placed by `_ViewOverlay`, so they take their own clicks
+and everything else falls through and orbits the model. That works only because
+neither canvas is a `QOpenGLWidget` — both render offscreen and blit with
+`QPainter`, so a child composites over them normally.
+
+They are shown on the **Model** view only: they act on the model, not on the
+sliced toolpath.
+
+**Changing a transform does not move the camera.** Scaling changes the model's
+bounding diagonal, which is what the view re-frames itself from, so every nudge
+of a spin box used to throw the part back to the home angle mid-edit. The
+re-draw now passes `keep_view` (the same flag the layer-range slider uses on the
+toolpath canvas), holding yaw, pitch and pan exactly and clamping only the zoom
+distance into the range the new size implies. Opening a *different* model still
+re-frames, because a camera set for the last part says nothing about this one.
+
+**Undo and redo** walk the transform history. A restore writes all six controls
+at once and records nothing, so one press steps back one *action* rather than
+one spin-box.
+
+The strip is modelled on OLOS's but is not a copy of it. OLOS also offers move,
+lay flat, centre, duplicate and delete, which belong to a scene of several
+objects placed on a bed; this slicer bakes exactly one mesh and hands the engine
+a footprint beside it, so those tools have nothing to act on and are left out
+rather than drawn greyed out.
 
 Everything follows immediately — the model in the view, the size and layer count
 on the model line, and the bed-fit check, which matters because scaling a part up
@@ -187,6 +247,22 @@ What reaches the slicer is a **baked STL**, written beside the output as
 fails. That is why the mirror works at all: PrusaSlicer's CLI has no mirror flag.
 A transform that would leave the part with no footprint at all is refused rather
 than sliced.
+
+### The X/Y/Z indicator
+
+Both 3D views draw a small orientation gizmo in the bottom-left corner: three
+coloured balls on arms, with a faint dot marking each negative direction so the
+axis is still readable when it points straight at the camera.
+
+**This machine is Z-up**, so the blue Z ball is the one pointing at the ceiling.
+OLOS shows green on top because OLOS is Y-up; the colours here are the usual CAD
+ones (X red, Y green, Z blue) and only the arrangement differs. An indicator that
+disagreed with the model under it would be worse than none.
+
+It is drawn with `QPainter` over the blitted GL frame — see
+[`ui/pages/axis_gizmo.py`](ui/pages/axis_gizmo.py) — so it costs no second
+context, and it works on the toolpath view's software fallback too. It is
+decoration, not a control: clicking it does nothing.
 
 The slicing engine is OLOS's, vendored and adapted;
 [`slicer/README.md`](slicer/README.md) covers what it is, what had to change,

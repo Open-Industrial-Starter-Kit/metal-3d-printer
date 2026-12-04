@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 _LOD_MAX_SEGS = 8000       # decimation budget while orbiting (higher = crisper)
 
 from ui.theme import BG
+from ui.pages.axis_gizmo import draw_axis_gizmo
 from ui.pages.orbit_camera import OrbitCamera, PAN_CURSOR  # noqa: F401
 from ui.scale import fs, px, bind
 from ui import icons
@@ -725,6 +726,10 @@ class Gcode3DCanvas(OrbitCamera, QWidget):
             p.drawImage(0, 0, img)
         else:
             self._paint_software(p)
+        # After both branches, and unconditionally: this view always draws the
+        # bed grid, so there is never a blank frame for the gizmo to annotate
+        # misleadingly, and it is wanted just as much on the software path.
+        draw_axis_gizmo(p, self.rect(), self._yaw, self._pitch, px(22), px(14))
         p.end()
 
     def _ensure_gl(self) -> bool:

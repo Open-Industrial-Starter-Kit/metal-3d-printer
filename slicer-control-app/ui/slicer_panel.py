@@ -23,10 +23,12 @@ import os
 import re
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QStandardPaths, QThread, QTimer, Signal
+from PySide6.QtCore import (Qt, QEvent, QRect, QStandardPaths, QThread,
+                            QTimer, Signal)
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
-    QWidget, QFrame, QVBoxLayout, QHBoxLayout, QLabel, QProgressBar,
+    QWidget, QFrame, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel,
+    QProgressBar,
     QFileDialog, QSizePolicy, QSplitter, QMessageBox, QStackedWidget,
     QButtonGroup, QPushButton, QScrollArea, QComboBox, QInputDialog,
     QLineEdit, QDoubleSpinBox, QCheckBox,
@@ -36,12 +38,18 @@ from slicer import (job, model as model_mod, post as post_mod,
                     preview as preview_mod, profiles as profiles_mod,
                     transform as transform_mod)
 
+from ui import icons
 from ui.layer_range import LayerRange
 from ui.scale import fs, px, autoscale
 from ui.theme import (BORDER, ERR_C, LIGHT, PANEL, RUN_C, TXT, TXT2, TXT3,
                       WARN_C, WHITE, combo_popup_ss)
-from ui.widgets import btn, card, hline, lbl
+from ui.widgets import btn, card, hline, lbl, lbl_elided
 from ui.slicer_form import SettingsForm
+
+
+#: Text colour for the labels that sit directly on the near-black 3-D view.
+#: The page's own TXT2 is for light panels and is unreadable there.
+_ON_VIEW_TXT = "#C9CBD1"
 
 
 class _SliceTask(QThread):
@@ -152,6 +160,138 @@ class _NoteList(QFrame):
         self.show_notes([])
 
 
+class ToolStrip(QFrame):
+    """The vertical icon bar down the left of the 3-D view.
+
+    Three tools and three actions. The tools -- scale, rotate, mirror -- are
+    exclusive and choose which row of controls :class:`TransformBar` shows
+    above the view; the actions are undo, redo and reset.
+
+    It is deliberately not a copy of OLOS's strip. That one also carries move,
+    lay flat, centre, duplicate and delete, which belong to a *scene*: several
+    objects placed on a bed. This slicer bakes exactly one mesh and hands the
+    engine a footprint alongside it (see ``slicer/transform.py``), so there is
+    nowhere for a second object to go and no placement to adjust. Drawing those
+    buttons greyed out would have advertised a mode of working this pipeline
+    does not have.
+    """
+
+    tool_chosen = Signal(str)
+    tool_closed = Signal()
+    undo_asked = Signal()
+    redo_asked = Signal()
+    reset_asked = Signal()
+
+    #: (key, icon, tooltip). Order is the order down the strip.
+    TOOLS = (
+        ("scale",  "xform-scale",  "Scale the model, per axis or all together"),
+        ("rotate", "xform-rotate", "Rotate the model about X, Y or Z"),
+        ("mirror", "xform-mirror", "Flip the model through an axis"),
+    )
+
+    def __init__(self):
+        super().__init__()
+        v = QVBoxLayout(self)
+        autoscale(self, lambda x: (
+            x.layout().setContentsMargins(px(3), px(3), px(3), px(3)),
+            x.layout().setSpacing(px(3))))
+        self.setStyleSheet(
+            f"ToolStrip {{ background: {LIGHT}; border: 1px solid {BORDER};"
+            f" border-radius: {px(6)}px; }}")
+
+        # Not an exclusive group, though only one may be on at a time. Qt's
+        # exclusivity makes a checked button refuse to un-check, and these
+        # open a panel: pressing the open one again has to shut it. The
+        # one-at-a-time rule is kept by hand in _clicked() instead.
+        #
+        # None starts checked, so the view opens unobstructed and the panel
+        # appears only when it is asked for.
+        self._group = QButtonGroup(self)
+        self._group.setExclusive(False)
+        self._buttons = {}
+        for i, (key, ico, tip) in enumerate(self.TOOLS):
+            b = self._make(ico, tip, checkable=True)
+            self._group.addButton(b, i)
+            self._buttons[key] = b
+            v.addWidget(b)
+        self._group.idClicked.connect(self._clicked)
+
+        line = QFrame()
+        line.setFrameShape(QFrame.HLine)
+        autoscale(line, lambda x: x.setStyleSheet(f"color: {BORDER};"))
+        v.addWidget(line)
+
+        self._undo = self._make("undo", "Undo the last transform")
+        self._undo.clicked.connect(self.undo_asked)
+        v.addWidget(self._undo)
+
+        self._redo = self._make("redo", "Redo the transform just undone")
+        self._redo.clicked.connect(self.redo_asked)
+        v.addWidget(self._redo)
+
+        self._reset = self._make("reset", "Back to the model as the file holds it")
+        self._reset.clicked.connect(self.reset_asked)
+        v.addWidget(self._reset)
+
+        v.addStretch(1)
+        self.set_history(False, False)
+
+    def _make(self, ico, tip, checkable=False):
+        b = QPushButton()
+        b.setCheckable(checkable)
+        b.setCursor(QCursor(Qt.PointingHandCursor))
+        b.setToolTip(tip)
+        autoscale(b, lambda x, n=ico: self._style(x, n))
+        return b
+
+    @staticmethod
+    def _style(x, name):
+        side = px(30)
+        x.setFixedSize(side, side)
+        x.setIcon(icons.icon(name, size=int(px(17)), color=TXT))
+        x.setIconSize(icons.icon_size(int(px(17))))
+        x.setStyleSheet(f"""
+            QPushButton {{
+                background: {WHITE}; border: 1px solid {BORDER};
+                border-radius: {px(5)}px;
+            }}
+            QPushButton:hover {{ border-color: {TXT3}; }}
+            QPushButton:checked {{ background: {RUN_C}; border-color: {RUN_C}; }}
+            QPushButton:disabled {{ background: {LIGHT}; }}
+        """)
+
+    def set_history(self, can_undo, can_redo):
+        self._undo.setEnabled(can_undo)
+        self._redo.setEnabled(can_redo)
+
+    def _clicked(self, i):
+        self.set_tool(self.TOOLS[i][0] if self._buttons[
+            self.TOOLS[i][0]].isChecked() else None)
+
+    def set_tool(self, key):
+        """Open *key*'s panel, or close them all when *key* is None."""
+        for other, b in self._buttons.items():
+            b.setChecked(other == key)
+        if key is None:
+            self.tool_closed.emit()
+        else:
+            self.tool_chosen.emit(key)
+
+    def active_tool(self):
+        """The open tool's key, or None when the panel is shut."""
+        for key, b in self._buttons.items():
+            if b.isChecked():
+                return key
+        return None
+
+    def active_top(self):
+        """Top of the open button within the strip; 0 when none is open."""
+        for b in self._buttons.values():
+            if b.isChecked():
+                return b.y()
+        return 0
+
+
 class TransformBar(QFrame):
     """Scale, mirror and rotate, beside the 3D view.
 
@@ -166,6 +306,14 @@ class TransformBar(QFrame):
     cost four or five. Scale as a percentage, mirror as three toggles and
     rotation in degrees is the part that changes what gets built.
 
+    Laid out as a grid rather than two independent rows, so that Scale and
+    Rotate share their X, Y and Z columns: the two controls an operator reads
+    together are the two that are hardest to compare when their boxes are
+    different widths and start at different offsets. Mirror and Reset take the
+    right of the second row rather than being pushed to the far edge by a
+    stretch, which left Reset marooned a hand's width from anything it acts
+    on.
+
     Scale is a percentage rather than a target size in millimetres because the
     engine is told a footprint it must not disagree with (see
     ``slicer/transform.py``): a percentage composes with whatever the file
@@ -174,6 +322,7 @@ class TransformBar(QFrame):
     """
 
     changed = Signal(object)
+    history_changed = Signal(bool, bool)
 
     def __init__(self):
         super().__init__()
@@ -186,14 +335,21 @@ class TransformBar(QFrame):
             f" border-radius: {px(6)}px; }}")
 
         self._emitting = True
+        self._restoring = False
 
-        # ── row 1: scale ────────────────────────────────────────────────────
-        r1 = QHBoxLayout()
-        r1.setSpacing(px(4))
-        r1.addWidget(self._tag("Scale"))
+        # One tool at a time, chosen by the ToolStrip beside the view. The
+        # three rows are near-identical in width, so a stack keeps the bar one
+        # row tall whichever is showing and nothing below it moves when the
+        # tool changes -- the 3-D view does not jump under the cursor.
+        self._stack = QStackedWidget()
+        self._pages = {}
+
+        # ── scale ───────────────────────────────────────────────────────────
+        page, row = self._page()
+        row.addWidget(self._tag("Scale"))
         self._scale = []
         for axis in transform_mod.AXES:
-            r1.addWidget(self._tag(axis, dim=True))
+            row.addWidget(self._tag(axis, dim=True))
             b = QDoubleSpinBox()
             # 1..2000 %, not an open range. Twenty times is already far past
             # anything a 96 mm bed will take -- the bed check refuses it long
@@ -204,10 +360,10 @@ class TransformBar(QFrame):
             b.setValue(100.0)
             b.setSuffix("%")
             b.setKeyboardTracking(False)
-            autoscale(b, self._style_scale_box)
+            autoscale(b, self._style_box)
             b.valueChanged.connect(self._on_scale_changed)
             self._scale.append(b)
-            r1.addWidget(b)
+            row.addWidget(b)
 
         # Uniform is ON by default, and named rather than drawn as a chain
         # link: a chain says "these are joined" but not which way the joining
@@ -221,30 +377,15 @@ class TransformBar(QFrame):
         autoscale(self._uniform, lambda x: x.setStyleSheet(
             f"QCheckBox {{ font-size: {fs(11)}px; color: {TXT2}; }}"))
         self._uniform.toggled.connect(self._on_uniform_toggled)
-        r1.addWidget(self._uniform)
-        r1.addStretch(1)
-        v.addLayout(r1)
+        row.addWidget(self._uniform)
+        self._add_page("scale", page)
 
-        # ── row 2: mirror, rotate, reset ────────────────────────────────────
-        r2 = QHBoxLayout()
-        r2.setSpacing(px(4))
-        r2.addWidget(self._tag("Mirror"))
-        self._mirror = []
-        for axis in transform_mod.AXES:
-            b = QPushButton(axis)
-            b.setCheckable(True)
-            b.setCursor(QCursor(Qt.PointingHandCursor))
-            b.setToolTip(f"Flip the model through its {axis} centre")
-            autoscale(b, self._style_toggle)
-            b.toggled.connect(self._emit)
-            self._mirror.append(b)
-            r2.addWidget(b)
-
-        r2.addSpacing(px(10))
-        r2.addWidget(self._tag("Rotate"))
+        # ── rotate ──────────────────────────────────────────────────────────
+        page, row = self._page()
+        row.addWidget(self._tag("Rotate"))
         self._rotate = []
         for axis in transform_mod.AXES:
-            r2.addWidget(self._tag(axis, dim=True))
+            row.addWidget(self._tag(axis, dim=True))
             b = QDoubleSpinBox()
             # Wrapping, so dragging past 360 comes back to 0 instead of
             # stopping: an operator turning a part does not want a wall.
@@ -258,16 +399,30 @@ class TransformBar(QFrame):
             autoscale(b, self._style_box)
             b.valueChanged.connect(self._emit)
             self._rotate.append(b)
-            r2.addWidget(b)
+            row.addWidget(b)
+        self._add_page("rotate", page)
 
-        r2.addStretch(1)
-        self._reset_btn = QPushButton("Reset")
-        self._reset_btn.setCursor(QCursor(Qt.PointingHandCursor))
-        self._reset_btn.setToolTip("Back to the model as the file holds it")
-        autoscale(self._reset_btn, self._style_toggle)
-        self._reset_btn.clicked.connect(self.reset)
-        r2.addWidget(self._reset_btn)
-        v.addLayout(r2)
+        # ── mirror ──────────────────────────────────────────────────────────
+        page, row = self._page()
+        row.addWidget(self._tag("Mirror"))
+        self._mirror = []
+        for axis in transform_mod.AXES:
+            b = QPushButton(axis)
+            b.setCheckable(True)
+            b.setCursor(QCursor(Qt.PointingHandCursor))
+            b.setToolTip(f"Flip the model through its {axis} centre")
+            autoscale(b, self._style_toggle)
+            b.toggled.connect(self._emit)
+            self._mirror.append(b)
+            row.addWidget(b)
+        self._add_page("mirror", page)
+
+        v.addWidget(self._stack)
+
+        # Undo history. Entry 0 is the identity the bar starts at, so the
+        # first undo always has somewhere to land.
+        self._hist = [self.value()]
+        self._hi = 0
 
         self._note = lbl("", sz=11, color=TXT3)
         self._note.setVisible(False)
@@ -281,18 +436,15 @@ class TransformBar(QFrame):
                    bold=not dim)
 
     @staticmethod
-    def _style_scale_box(x):
-        # Wider than the rotation boxes on purpose: a scale can reach four
-        # digits and a decimal ("1250.5%"), and at the rotation width the
-        # suffix was cut off -- a clipped percent sign on a number that
-        # resizes the part is not a cosmetic defect.
-        TransformBar._style_box(x)
-        x.setFixedWidth(px(96))
-
-    @staticmethod
     def _style_box(x):
+        # One width for scale and rotation alike, because they share the grid's
+        # X/Y/Z columns now and a column is only as useful as its alignment.
+        # 96 is set by the widest scale value: four digits and a decimal with a
+        # suffix ("2000.0%"). At the old rotation width of 74 the percent sign
+        # was cut off, and a clipped suffix on a number that resizes the part is
+        # not a cosmetic defect.
         x.setMinimumHeight(px(24))
-        x.setFixedWidth(px(74))
+        x.setFixedWidth(px(96))
         x.setStyleSheet(f"""
             QDoubleSpinBox {{
                 background: {WHITE}; border: 1px solid {BORDER};
@@ -322,6 +474,8 @@ class TransformBar(QFrame):
     # ── behaviour ───────────────────────────────────────────────────────────
 
     def _on_uniform_toggled(self, on):
+        if self._restoring:
+            return
         if on:
             # Adopt X for all three, so ticking the box cannot silently leave
             # a distortion in place that the single visible number denies.
@@ -329,6 +483,12 @@ class TransformBar(QFrame):
         self._emit()
 
     def _on_scale_changed(self, value):
+        # Silent during a restore: the uniform coupling below would spread the
+        # first axis written across the other two and then the second write
+        # would drag all three back, so an uneven scale could never be undone
+        # back onto the controls.
+        if self._restoring:
+            return
         if self._uniform.isChecked():
             self._set_all_scales(value)
         self._emit()
@@ -350,7 +510,9 @@ class TransformBar(QFrame):
 
     def _emit(self, *_):
         if self._emitting:
-            self.changed.emit(self.value())
+            t = self.value()
+            self._record(t)
+            self.changed.emit(t)
 
     def reset(self):
         """Back to identity, emitting once rather than per control."""
@@ -374,11 +536,193 @@ class TransformBar(QFrame):
         STL -- because a control that cannot reach the slicer should not look
         as though it can.
         """
-        for b in (*self._scale, *self._mirror, *self._rotate,
-                  self._uniform, self._reset_btn):
+        for b in (*self._scale, *self._mirror, *self._rotate, self._uniform):
             b.setEnabled(ok)
         self._note.setText(reason)
         self._note.setVisible(bool(reason))
+
+    # ── tool and history ────────────────────────────────────────────────────
+
+    def _page(self):
+        """An empty stack page and the row layout to fill it."""
+        page = QWidget()
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(px(4))
+        return page, row
+
+    def _add_page(self, key, page):
+        page.layout().addStretch(1)
+        self._pages[key] = self._stack.count()
+        self._stack.addWidget(page)
+
+    def set_tool(self, key):
+        """Show the controls for *key*: scale, rotate or mirror."""
+        if key not in self._pages:
+            return
+        self._stack.setCurrentIndex(self._pages[key])
+
+        # A QStackedWidget hints the largest of all its pages, so the popup
+        # came out as wide as Scale even when Mirror -- three small buttons --
+        # was the one showing. Letting only the current page carry a size
+        # makes the panel hug whichever tool is open.
+        cur = self._stack.currentWidget()
+        for i in range(self._stack.count()):
+            w = self._stack.widget(i)
+            w.setSizePolicy(
+                QSizePolicy.Preferred if w is cur else QSizePolicy.Ignored,
+                QSizePolicy.Preferred if w is cur else QSizePolicy.Ignored)
+        cur.adjustSize()
+        self._stack.adjustSize()
+        self.adjustSize()
+
+    def can_undo(self):
+        return self._hi > 0
+
+    def can_redo(self):
+        return self._hi < len(self._hist) - 1
+
+    def undo(self):
+        if self.can_undo():
+            self._hi -= 1
+            self._restore(self._hist[self._hi])
+
+    def redo(self):
+        if self.can_redo():
+            self._hi += 1
+            self._restore(self._hist[self._hi])
+
+    def _restore(self, t):
+        """Put *t* back on the controls and tell the panel, without recording.
+
+        Writing to the widgets with ``_emitting`` off keeps the six
+        ``valueChanged`` signals from each pushing their own history entry --
+        one undo would otherwise take six presses to walk back.
+        """
+        was, self._emitting = self._emitting, False
+        self._restoring = True
+        try:
+            for b, s in zip(self._scale, t.scale):
+                b.setValue(s * 100.0)
+            for b, m in zip(self._mirror, t.mirror):
+                b.setChecked(bool(m))
+            for b, r in zip(self._rotate, t.rotate):
+                b.setValue(r)
+            # Only tick uniform if the three really do agree. Ticking it over
+            # an uneven scale would redefine the transform being restored.
+            self._uniform.setChecked(len(set(t.scale)) == 1)
+        finally:
+            self._restoring = False
+            self._emitting = was
+        self.changed.emit(self.value())
+        self.history_changed.emit(self.can_undo(), self.can_redo())
+
+    def _record(self, t):
+        if self._hist[self._hi] == t:
+            return
+        del self._hist[self._hi + 1:]        # a new branch drops the redos
+        self._hist.append(t)
+        self._hi = len(self._hist) - 1
+        self.history_changed.emit(self.can_undo(), self.can_redo())
+
+
+class _ViewOverlay(QWidget):
+    """The 3-D views, with the transform controls floating on top of them.
+
+    OLOS puts its tool strip inside the viewport, and the reason is space: the
+    model view is the one thing on this page that wants every pixel it can get,
+    and a strip plus a row of controls stacked above it took a fifth of the
+    height to show nine widgets. Floating them costs the view nothing and puts
+    the controls next to the thing they act on.
+
+    Absolute geometry rather than a layout, because that is what an overlay is:
+    the stack underneath fills the whole rect and the two floaters are placed
+    over it in :meth:`resizeEvent`. They are ordinary child widgets, so they
+    take their own clicks and everything else falls through to the canvas and
+    orbits it -- no event filter, no hit testing.
+
+    This works only because neither canvas is a ``QOpenGLWidget``: both render
+    offscreen and blit with QPainter (see ``mesh_canvas.py``), so a child
+    widget composites over them normally. A native GL child would punch a hole
+    through anything drawn on top of it.
+    """
+
+    def __init__(self, views, strip, bar, action):
+        super().__init__()
+        self._views = views
+        self._strip = strip
+        self._bar = bar
+        self._action = action
+        for w in (views, strip, bar, action):
+            w.setParent(self)
+        # Shut to begin with: the panel is a popup now, and the view should
+        # open with nothing but the strip over it.
+        bar.hide()
+        for w in (strip, bar, action):
+            w.raise_()
+            # Absolute geometry means Qt will not re-fit these when their own
+            # contents change size -- nothing manages them. LayoutRequest is
+            # the signal that a child's size hint moved: the Slice card grows
+            # when a status line appears, the transform bar when its note
+            # does, and without this they would keep the geometry they were
+            # last given and clip or hang off the anchor.
+            w.installEventFilter(self)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.LayoutRequest and obj in (
+                self._strip, self._bar, self._action):
+            self._place()
+        return super().eventFilter(obj, ev)
+
+    def set_controls_visible(self, on):
+        """Show or hide the whole transform apparatus with the model view.
+
+        The panel only comes back if a tool is actually open; leaving the
+        view and returning should not re-open something the operator shut.
+        """
+        self._strip.setVisible(on)
+        self._bar.setVisible(on and self._strip.active_tool() is not None)
+
+    def show_panel(self, on):
+        self._bar.setVisible(on)
+        if on:
+            self._bar.raise_()
+        self._place()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._place()
+
+    def _place(self):
+        self._views.setGeometry(self.rect())
+
+        m, gap = px(10), px(8)
+        s = self._strip.sizeHint()
+        self._strip.setGeometry(m, m, s.width(), s.height())
+
+        # The panel opens beside the button that opened it, so the two read as
+        # one control rather than as a row that happens to be nearby. Top is
+        # the button's own top, clamped so a panel hung off the lowest button
+        # cannot run out of the bottom of the view.
+        b = self._bar.sizeHint()
+        left = m + s.width() + gap
+        top = min(m + self._strip.active_top(),
+                  max(m, self.height() - m - b.height()))
+        self._bar.setGeometry(left, top,
+                              max(0, min(b.width(), self.width() - left - m)),
+                              b.height())
+
+        # Slice goes bottom-RIGHT. Bottom-left is the axis gizmo's corner, and
+        # a button over it would cover the one thing in the view that says
+        # which way up the part is.
+        a = self._action.sizeHint()
+        aw = min(a.width(), max(0, self.width() - 2 * m))
+        want = QRect(self.width() - m - aw, self.height() - m - a.height(),
+                     aw, a.height())
+        # Guarded: setGeometry inside a LayoutRequest can post another one, and
+        # an unconditional set would bounce between the two forever.
+        if self._action.geometry() != want:
+            self._action.setGeometry(want)
 
 
 class SlicerPanel(QWidget):
@@ -448,12 +792,11 @@ class SlicerPanel(QWidget):
             x.layout().setSpacing(px(4))))
         rv.addWidget(self._build_settings_bar())
         rv.addWidget(self._form, 1)
+        rv.addWidget(self._build_export_row())
         split.addWidget(right)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
         root.addWidget(split, 1)
-
-        root.addWidget(self._build_footer())
         self._refresh_actions()
 
     # ── header ──────────────────────────────────────────────────────────────
@@ -482,10 +825,18 @@ class SlicerPanel(QWidget):
         self._model_lbl = lbl("No model", sz=13, bold=True)
         h.addWidget(self._model_lbl)
 
-        self._size_lbl = lbl("", sz=12, color=TXT2)
-        h.addWidget(self._size_lbl)
-        h.addStretch(1)
+        # Elided, and it takes the stretch itself rather than sitting next to
+        # a spacer. A plain QLabel makes its full text its minimum width, so
+        # this line -- file name, size, counts, transform summary -- widened
+        # the header every time a transform was applied, raising the panel's
+        # minimum width until the splitter took the difference out of the 3-D
+        # view. Rotating the part slid the whole interface sideways.
+        self._size_lbl = lbl_elided("", sz=12, color=TXT2)
+        h.addWidget(self._size_lbl, 1)
 
+        # A hard gap as well, so the line never butts straight up against
+        # "Profile" at full length.
+        h.addSpacing(px(20))
         self._build_profile_widgets(h)
         return bar
 
@@ -714,8 +1065,20 @@ class SlicerPanel(QWidget):
         # box below already moves as warnings come and go.
         self._xform_bar = TransformBar()
         self._xform_bar.changed.connect(self._on_transform_changed)
-        self._xform_bar.set_available(False, "Open an STL to scale, mirror or rotate it")
-        v.addWidget(self._xform_bar)
+
+        # Built here, next to the bar it drives, but added to the row below so
+        # it runs down the side of the 3-D view rather than above it.
+        self._tools = ToolStrip()
+        self._tools.tool_chosen.connect(self._open_transform_panel)
+        self._tools.tool_closed.connect(
+            lambda: self._view_host.show_panel(False))
+        self._tools.undo_asked.connect(self._xform_bar.undo)
+        self._tools.redo_asked.connect(self._xform_bar.redo)
+        self._tools.reset_asked.connect(self._xform_bar.reset)
+        self._xform_bar.history_changed.connect(self._tools.set_history)
+
+        self._set_transform_available(
+            False, "Open an STL to scale, mirror or rotate it")
 
         self._views = QStackedWidget()
         self._canvas = MeshCanvas(diag=100.0)
@@ -747,7 +1110,11 @@ class SlicerPanel(QWidget):
         autoscale(view_row, lambda x: (
             x.layout().setContentsMargins(0, 0, 0, 0),
             x.layout().setSpacing(px(2))))
-        row.addWidget(self._views, 1)
+        self._view_host = _ViewOverlay(self._views, self._tools,
+                                       self._xform_bar,
+                                       self._build_slice_overlay())
+        self._view_host.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        row.addWidget(self._view_host, 1)
         row.addWidget(self._layers)
         v.addWidget(view_row, 1)
 
@@ -766,6 +1133,20 @@ class SlicerPanel(QWidget):
         self._notes.shown.connect(notes_box.setVisible)
         v.addWidget(notes_box)
         return side
+
+    def _open_transform_panel(self, key):
+        self._xform_bar.set_tool(key)
+        self._view_host.show_panel(True)
+
+    def _set_transform_available(self, ok, reason=""):
+        """Enable or disable the transform controls and their icon strip.
+
+        One call for both, because they are one control split across two
+        places on the page: a live strip beside a dead bar would invite a
+        click that silently does nothing.
+        """
+        self._xform_bar.set_available(ok, reason)
+        self._tools.setEnabled(ok)
 
     def _build_view_switch(self):
         """Model or toolpath. Two buttons rather than a tab bar, to match the
@@ -812,51 +1193,88 @@ class SlicerPanel(QWidget):
         self._views.setCurrentIndex(index)
         self._view_group.button(index).setChecked(True)
         self._layers.setVisible(index == 1 and self._layers.span() > 0)
+        # Scale, rotate and mirror act on the model, not on the sliced
+        # toolpath, so they go away with it rather than hovering over a
+        # picture they cannot change.
+        self._view_host.set_controls_visible(index == 0)
 
     # ── footer ──────────────────────────────────────────────────────────────
 
-    def _build_footer(self):
+    def _build_slice_overlay(self):
+        """Slice, its progress bar and its status line, floating in the view.
+
+        In the view rather than in a footer across the page, so the 3-D view
+        can run to the bottom of the window. It stays on the toolpath view too:
+        re-slicing after changing a setting is the common case, and that is
+        done while looking at the paths the last slice produced.
+        """
         bar = QFrame()
+        bar.setObjectName("SliceOverlay")
         h = QHBoxLayout(bar)
+        # No card behind it: the button is a card already, and a second panel
+        # around it just drew a white box on the viewport. Transparent means
+        # the status text sits straight on the near-black view, so it is given
+        # a light colour here rather than the page's dark TXT2.
         autoscale(bar, lambda x: (
             x.layout().setContentsMargins(0, 0, 0, 0),
-            x.layout().setSpacing(px(10))))
+            x.layout().setSpacing(px(8)),
+            x.setStyleSheet("#SliceOverlay { background: transparent;"
+                            " border: none; }")))
 
-        self._slice_btn = btn("Slice", bold=True, min_w=110)
-        self._slice_btn.clicked.connect(self._start_slice)
-        h.addWidget(self._slice_btn)
+        self._status = lbl("", sz=12, color=_ON_VIEW_TXT)
+        h.addWidget(self._status)
 
         self._bar = QProgressBar()
         self._bar.setTextVisible(False)
         self._bar.setVisible(False)
         autoscale(self._bar, lambda x: (
             x.setFixedHeight(px(8)),
+            x.setFixedWidth(px(140)),
             x.setStyleSheet(
-                f"QProgressBar {{ background: {LIGHT}; border: none;"
+                f"QProgressBar {{ background: #3A3A3F; border: none;"
                 f" border-radius: {px(4)}px; }}"
                 f"QProgressBar::chunk {{ background: {RUN_C};"
                 f" border-radius: {px(4)}px; }}")))
-        h.addWidget(self._bar, 1)
+        h.addWidget(self._bar)
 
-        self._status = lbl("", sz=12, color=TXT2)
-        h.addWidget(self._status)
-        h.addStretch(1)
+        self._slice_btn = btn("Slice", bold=True, min_w=110)
+        self._slice_btn.clicked.connect(self._start_slice)
+        autoscale(self._slice_btn, self._style_disabled)
+        h.addWidget(self._slice_btn)
+        return bar
 
+    def _build_export_row(self):
+        """Save and Send, under the settings column.
+
+        They belong to the settings side rather than to the page: what they
+        export is the program the form just described, and across the full
+        width they sat under the 3-D view as well, which they have nothing to
+        do with.
+        """
+        bar = QFrame()
+        h = QHBoxLayout(bar)
+        autoscale(bar, lambda x: (
+            x.layout().setContentsMargins(0, 0, 0, 0),
+            x.layout().setSpacing(px(8))))
         # The shared btn() style has no :disabled rule, so a disabled button
         # looks exactly like a live one -- and these two spend most of their
         # life disabled, waiting for something to export. Adding the rule to
         # the shared helper would restyle every page at once; this restyles the
-        # three buttons that need it.
+        # buttons that need it.
         self._save_btn = btn("Save…", min_w=90)
         self._save_btn.clicked.connect(self._save_as)
-        h.addWidget(self._save_btn)
+        autoscale(self._save_btn, self._style_disabled)
 
         self._send_btn = btn("Send to Machine", bold=True, min_w=140)
         self._send_btn.clicked.connect(self._send)
-        h.addWidget(self._send_btn)
+        autoscale(self._send_btn, self._style_disabled)
 
-        for b in (self._slice_btn, self._save_btn, self._send_btn):
-            autoscale(b, self._style_disabled)
+        # Both stretch to fill the column instead of huddling at the right
+        # edge: the width is the settings column's, these two are the only
+        # things in the row, and the empty half was not doing anything.
+        for b in (self._save_btn, self._send_btn):
+            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            h.addWidget(b, 1)
         return bar
 
     @staticmethod
@@ -905,7 +1323,7 @@ class SlicerPanel(QWidget):
         self._out_path = None
         self._model_lbl.setText(m.name)
         can = transform_mod.can_transform(path) and m.has_mesh
-        self._xform_bar.set_available(
+        self._set_transform_available(
             can, "" if can else
             f"{os.path.splitext(path)[1].lower() or 'This format'} cannot be "
             f"transformed here: scale, mirror and rotate need an STL's "
@@ -934,12 +1352,18 @@ class SlicerPanel(QWidget):
         self._refresh_actions()
         self._start_inspect(path)
 
-    def _draw_model(self):
-        """Put the currently shown model into the 3D view."""
+    def _draw_model(self, keep_view=False):
+        """Put the currently shown model into the 3D view.
+
+        *keep_view* is for a re-draw of the same part under a changed
+        transform, where the camera must stay where the operator left it. A
+        newly opened model passes False, because its size and shape have
+        nothing to do with how the last one was framed.
+        """
         m = self._shown
         verts, tris = (m.display_mesh() if m is not None else (None, None))
         if verts is not None:
-            self._canvas.set_diagonal(m.diagonal)
+            self._canvas.set_diagonal(m.diagonal, keep_view=keep_view)
             self._canvas.set_mesh(verts, tris, None)
         else:
             self._canvas.set_mesh(None, [], None)
@@ -974,7 +1398,7 @@ class SlicerPanel(QWidget):
             return
 
         self._refresh_model_line()
-        self._draw_model()
+        self._draw_model(keep_view=True)
 
         # The bed check has to follow the transform, not the file: scaling a
         # part up is the single most likely way to push it off the bed, and

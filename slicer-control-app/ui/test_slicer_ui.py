@@ -21,7 +21,8 @@ import struct
 import sys
 import tempfile
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import (QApplication, QLabel, QSizePolicy,
+                               QWidget)
 
 from slicer import params, post as post_mod, schema
 from slicer.olos.binary import prusa_slicer_available
@@ -698,9 +699,15 @@ def the_fiber_button_is_dead_for_the_whole_power_sequence():
         opened_file_changed = Signal(object); galvo_power_changed = Signal(object)
         galvo_position_changed = Signal(float, float)
         laser_power_changed = Signal(object, int)
+        # The stub has to declare every signal ControlsPage.wire connects to:
+        # __getattr__ below hands back a plain function for anything missing,
+        # and .connect on a function is an AttributeError that reads like a
+        # failure of the thing under test. This one was the red guide beam.
+        laser_red_light_changed = Signal(bool)
         machine_flags_changed = Signal(dict); feed_rate_changed = Signal(object)
         galvo_power = None; galvo_position = (0.0, 0.0)
         laser_power = False; laser_sequence = 0
+        laser_red_light = False
         is_serial_connected = True; is_offline_link = False
         def __init__(self): super().__init__(); self.sent = []
         def flags(self): return {}
@@ -876,6 +883,72 @@ def test_the_preview_follows_the_transform():
 
 
 @check
+def test_a_transform_does_not_move_the_rest_of_the_interface():
+    """The model line must not push the layout around as its text grows.
+
+    It carries the transform summary, so applying one makes it longer. As a
+    plain QLabel that longer text became the panel's minimum width, the
+    splitter gave the settings column the extra room, and the 3-D view
+    narrowed -- the operator saw the whole interface slide sideways when they
+    rotated the part. Checks the geometry of every widget, because the label
+    was three levels down from the splitter that actually did the moving.
+    """
+    from ui.slicer_panel import SlicerPanel
+    with tempfile.TemporaryDirectory() as d:
+        stl = os.path.join(d, "box.stl")
+        _box_stl(stl, w=20.0, h=10.0, d=5.0)
+        panel = SlicerPanel(post_mod.GalvoPost(), os.path.join(d, "out"),
+                            profile_root=os.path.join(d, "profiles"))
+        panel.resize(1240, 740)
+        panel.show()
+        panel.load_model(stl)
+        QApplication.processEvents()
+
+        def snap():
+            out = {}
+            for w in panel.findChildren(QWidget):
+                g = w.geometry()
+                out[id(w)] = (type(w).__name__,
+                              g.x(), g.y(), g.width(), g.height())
+            out[id(panel)] = ("panel", panel.minimumSizeHint().width(), 0, 0, 0)
+            return out
+
+        before = snap()
+        panel._xform_bar._rotate[2].setValue(45.0)
+        QApplication.processEvents()
+        after = snap()
+
+        moved = [(before[k], after[k]) for k in before
+                 if k in after and before[k] != after[k]]
+        assert not moved, "a rotation moved %d widgets: %s" % (
+            len(moved), moved[:4])
+
+        # And the summary really did get longer -- otherwise the check above
+        # passes for the wrong reason.
+        assert "rotate" in panel._size_lbl.text(), panel._size_lbl.text()
+        panel.shutdown()
+
+
+@check
+def test_the_model_line_elides_rather_than_widening_its_box():
+    """Long text must be cut to fit, while ``text()`` still reads in full."""
+    from ui.widgets import ElidedLabel
+    long = "21.2 x 21.2 x 5.0 mm - 12 triangles - 100 layers - rotate Z45"
+    w = ElidedLabel(long)
+    w.resize(80, 20)
+    w.show()               # Qt holds a hidden widget's resize event until then
+    QApplication.processEvents()
+    assert w.text() == long, "text() should report what was set"
+    shown = QLabel.text(w)
+    assert shown != long and len(shown) < len(long), repr(shown)
+    assert w.toolTip() == long, "the full line should survive as a tooltip"
+    assert w.minimumSizeHint().width() <= 80 or \
+        w.sizePolicy().horizontalPolicy() == QSizePolicy.Ignored, \
+        "the label must not impose its text width on the layout"
+    w.hide()
+
+
+@check
 def test_a_rotation_swaps_the_footprint():
     from ui.slicer_panel import SlicerPanel
     with tempfile.TemporaryDirectory() as d:
@@ -968,6 +1041,210 @@ def _hold_the_garbage():
     Qt is not ready for.
     """
     gc.disable()
+
+
+# ── the icon strip, the history and the axis gizmo ──────────────────────────
+
+@check
+def test_the_strip_chooses_which_row_of_controls_shows():
+    """One tool at a time, so the bar stays one line tall."""
+    from ui.slicer_panel import TransformBar
+    bar = TransformBar()
+    for tool in ("rotate", "mirror", "scale"):
+        bar.set_tool(tool)
+        assert bar._stack.currentIndex() == bar._pages[tool], tool
+    # An unknown key must not silently blank the bar.
+    before = bar._stack.currentIndex()
+    bar.set_tool("translate")
+    assert bar._stack.currentIndex() == before
+
+
+@check
+def test_undo_steps_back_one_action_not_one_spin_box():
+    """A uniform scale writes three boxes; undoing it must take one press."""
+    from ui.slicer_panel import TransformBar
+    bar = TransformBar()
+    assert not bar.can_undo()
+    bar._scale[0].setValue(250.0)            # uniform on: all three move
+    assert bar.value().scale == (2.5, 2.5, 2.5)
+    assert bar.can_undo() and not bar.can_redo()
+    bar.undo()
+    assert bar.value().is_identity, bar.value().summary()
+    assert bar.can_redo()
+    bar.redo()
+    assert bar.value().scale == (2.5, 2.5, 2.5)
+
+
+@check
+def test_a_new_change_drops_the_redos():
+    """Branching off an undone state must not leave a stale redo waiting."""
+    from ui.slicer_panel import TransformBar
+    bar = TransformBar()
+    bar._scale[0].setValue(200.0)
+    bar.undo()
+    assert bar.can_redo()
+    bar._rotate[2].setValue(90.0)
+    assert not bar.can_redo()
+    assert bar.value().rotate == (0.0, 0.0, 90.0)
+
+
+@check
+def test_restoring_an_uneven_scale_does_not_retick_uniform():
+    """Ticking uniform over an uneven scale would redefine what was restored."""
+    from ui.slicer_panel import TransformBar
+    bar = TransformBar()
+    bar._uniform.setChecked(False)
+    bar._scale[0].setValue(300.0)
+    uneven = bar.value()
+    bar.reset()
+    bar.undo()                                # back to the uneven scale
+    assert bar.value().scale == uneven.scale, bar.value().summary()
+    assert not bar._uniform.isChecked()
+
+
+@check
+def test_the_gizmo_axes_agree_with_the_camera():
+    """Z is up in this app, and an axis pointing at the eye collapses."""
+    import math
+    from ui.pages.axis_gizmo import _basis, _project
+
+    # Looking horizontally: +Z must project straight up the screen (y < 0,
+    # because Qt's y grows downward) and must not drift sideways.
+    right, up, _f = _basis(math.radians(-90.0), 0.0)
+    sx, sy = _project((0.0, 0.0, 1.0), right, up)
+    assert abs(sx) < 1e-9 and sy < -0.99, (sx, sy)
+
+    # From straight above, +Z points at the eye, so it has no screen length.
+    right, up, _f = _basis(0.0, math.radians(90.0))
+    sx, sy = _project((0.0, 0.0, 1.0), right, up)
+    assert abs(sx) < 1e-9 and abs(sy) < 1e-9, (sx, sy)
+
+    # The three axes stay mutually perpendicular on screen at any pose: each
+    # projected length is at most 1 and they cannot all collapse at once.
+    for yaw in (0.0, 1.1, -2.4):
+        for pitch in (-1.2, 0.0, 0.7):
+            right, up, _f = _basis(yaw, pitch)
+            lens = []
+            for i in range(3):
+                v = [0.0, 0.0, 0.0]
+                v[i] = 1.0
+                x, y = _project(tuple(v), right, up)
+                lens.append(math.hypot(x, y))
+                assert lens[-1] <= 1.0 + 1e-9
+            assert sum(lens) > 1.0, (yaw, pitch, lens)
+
+
+@check
+def test_a_transform_leaves_the_camera_where_the_operator_put_it():
+    """Scaling re-frames the view's bounds; it must not re-aim the camera."""
+    from PySide6.QtCore import QPointF
+    from ui.slicer_panel import SlicerPanel
+    with tempfile.TemporaryDirectory() as d:
+        stl = _box_stl(os.path.join(d, "box.stl"))
+        panel = SlicerPanel(post_mod.GalvoPost(), export_root=d,
+                            profile_root=os.path.join(d, "prof"))
+        try:
+            panel.load_model(stl)
+            cam = panel._canvas
+
+            # Stand in for an operator who has orbited, zoomed and panned.
+            cam._yaw, cam._pitch = 1.234, 0.456
+            cam._dist *= 0.8
+            cam._pan = QPointF(12, -7)
+            before = (cam._yaw, cam._pitch, cam._dist,
+                      cam._pan.x(), cam._pan.y())
+
+            panel._xform_bar._scale[0].setValue(220.0)
+            after = (cam._yaw, cam._pitch, cam._dist,
+                     cam._pan.x(), cam._pan.y())
+            assert before == after, f"{before} -> {after}"
+
+            # Mirror and rotate go through the same redraw.
+            panel._xform_bar._rotate[2].setValue(90.0)
+            panel._xform_bar._mirror[0].setChecked(True)
+            assert (cam._yaw, cam._pitch) == (1.234, 0.456)
+
+            # But a different part must still be reframed: a camera set for
+            # the last model says nothing about this one.
+            panel.load_model(stl)
+            assert cam._yaw == cam._home_yaw
+            assert cam._pitch == cam._home_pitch
+            assert cam._pan.x() == 0 and cam._pan.y() == 0
+        finally:
+            panel.shutdown()
+
+
+@check
+def test_the_floating_controls_stay_anchored_as_they_grow():
+    """Absolutely-placed overlays must re-fit when their contents change."""
+    from ui.slicer_panel import SlicerPanel
+    with tempfile.TemporaryDirectory() as d:
+        panel = SlicerPanel(post_mod.GalvoPost(), export_root=d,
+                            profile_root=os.path.join(d, "prof"))
+        try:
+            panel.resize(1240, 740)
+            panel.show()
+            _app.processEvents()
+            host = panel._view_host
+
+            idle = host._action.geometry()
+            panel._status.setText("Layer 1,234 of 5,678")
+            panel._bar.setVisible(True)
+            _app.processEvents()
+            busy = host._action.geometry()
+
+            # Pinned bottom-right: it grows leftward, it does not drift off
+            # the corner it is anchored to.
+            assert idle.right() == busy.right(), (idle, busy)
+            assert idle.bottom() == busy.bottom(), (idle, busy)
+            assert busy.width() > idle.width(), (idle, busy)
+            assert busy.right() <= host.width(), (busy, host.width())
+
+            # The strip and the tool row keep the opposite corner, in that
+            # order along the top edge.
+            strip, bar = host._strip.geometry(), host._bar.geometry()
+            assert strip.top() == bar.top(), (strip, bar)
+            assert strip.right() < bar.left(), (strip, bar)
+            assert strip.left() > 0 and strip.top() > 0, strip
+        finally:
+            panel.shutdown()
+
+
+@check
+def test_the_transform_controls_belong_to_the_model_view():
+    """They act on the model, so they go away with it."""
+    from ui.slicer_panel import SlicerPanel
+    with tempfile.TemporaryDirectory() as d:
+        panel = SlicerPanel(post_mod.GalvoPost(), export_root=d,
+                            profile_root=os.path.join(d, "prof"))
+        try:
+            panel.show()
+            _app.processEvents()
+            # The panel is a popup: shut until a tool asks for it.
+            assert not panel._xform_bar.isVisible()
+            panel._tools.set_tool("scale")
+            assert panel._xform_bar.isVisible()
+
+            panel._show_view(1)                       # toolpath
+            assert not panel._tools.isVisible()
+            assert not panel._xform_bar.isVisible()
+            # Slice stays: re-slicing is done while looking at the paths.
+            assert panel._view_host._action.isVisible()
+
+            panel._show_view(0)                       # model
+            assert panel._tools.isVisible()
+            assert panel._xform_bar.isVisible()
+
+            # Pressing the open tool again shuts it, and leaving and
+            # returning must not re-open it.
+            panel._tools.set_tool(None)
+            assert not panel._xform_bar.isVisible()
+            panel._show_view(1)
+            panel._show_view(0)
+            assert panel._tools.isVisible()
+            assert not panel._xform_bar.isVisible()
+        finally:
+            panel.shutdown()
 
 
 def main():
