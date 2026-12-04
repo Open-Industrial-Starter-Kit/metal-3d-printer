@@ -712,10 +712,40 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-**The BOOTSEL button is not needed.** `pico_enable_stdio_usb` brings in the SDK's
-reset-via-baud, so opening CPU-C's USB port at **1200 baud** and closing it drops the board
-into the bootloader and `/Volumes/RP2350` appears a few seconds later — flashing is then a
-file copy, with no hands on the machine:
+## Flashing
+
+**No BOOTSEL button, and no file copy.** `pico_enable_stdio_usb` brings in the SDK's
+reset-via-vendor-interface, so `picotool -f` reboots the board into the bootloader itself,
+writes, reads the flash back to verify and restarts the application — one command, no
+hands on the machine:
+
+```bash
+picotool load -f -x -v build/galvo_test.uf2
+```
+
+picotool is not on `PATH` here, but ships twice: with the Pico VS Code extension at
+`~/.pico-sdk/picotool/<version>/picotool/picotool`, and with PlatformIO at
+`~/.platformio/packages/tool-picotool-rp2040-earlephilhower/picotool`. Prefer the one
+matching the `sdkVersion` in `CMakeLists.txt`.
+
+CPU-B is flashed through PlatformIO, which drives the same picotool and verifies too:
+
+```bash
+cd ../CPU-B && pio run -t upload --upload-port /dev/cu.usbmodem1401
+```
+
+Port numbers move with USB enumeration — tell the two apart by asking: CPU-C stamps every
+reply `"from":"cpuc"`, CPU-B does not. `picotool info -a` sees only CPU-C, because CPU-B
+runs the Arduino-Pico core under its own USB identity.
+
+**Flashing CPU-B keeps its settings.** Verified by storing a distinctive
+`benchmarkMinimumMs`, reflashing and reading it back: the EEPROM records live at the top of
+flash (`0x103ff000`), outside the program area a UF2 writes.
+
+### The drive-copy route, if picotool is unavailable
+
+The 1200-baud touch also works on its own: opening CPU-C's USB port at 1200 baud and
+closing it mounts `/Volumes/RP2350`, and the uf2 is then a file copy.
 
 ```bash
 python3 -c 'import serial,time; s=serial.Serial("/dev/cu.usbmodem1101",1200); time.sleep(0.3); s.close()'
@@ -723,32 +753,55 @@ until [ -d /Volumes/RP2350 ]; do sleep 1; done
 cp build/galvo_test.uf2 /Volumes/RP2350/
 ```
 
-CPU-B is the same idea through PlatformIO, which does the reset itself:
-`pio run -t upload --upload-port /dev/cu.usbmodem1401`. Port numbers move with USB
-enumeration — tell the two apart by asking: CPU-C stamps every reply `"from":"cpuc"`.
+**Run that `cp` from a shell, not from inside a script.** Writing the file from a script —
+`shutil.copyfile`, or even `cp` spawned by one — comes back `EACCES` on the mounted
+bootloader volume, while the same `cp` typed at the prompt succeeds. picotool sidesteps the
+whole problem, which is why it is the recipe above.
 
-Resetting CPU-C opens all its relays and zeroes `galvoX`/`galvoY`, so a reflash is also the
-quickest way to put the laser outputs back in their boot-safe state.
+### Before you reset CPU-C
 
-Produces `build/galvo_test.uf2`. Copy it to the CPU-C USB-C port in BOOTSEL
-mode.
+Resetting it opens all its relays and zeroes `galvoX`/`galvoY`, so a reflash is also the
+quickest way to put the laser outputs back in their boot-safe state. But check the laser is
+not mid-sequence first — `getStatus` should read `laserSequence: 0` with every `laser*`
+relay false — because a reset drops the interlock without walking the vendor's shutdown
+order in reverse.
+
+**CPU-A is the exception: it needs the BOOTSEL button pressed by hand.** Its production
+build has no USB stack at all, so picotool cannot see it and the 1200-baud touch has
+nothing to open. See [../README.md](../README.md).
 
 ## Status
 
-*Bring-up.* `galvo_test_with_relays.cpp` is test code from the hardware bring-up
-and is not the final firmware:
+*Bring-up.* `galvo_test_with_relays.cpp` grew out of hardware bring-up and is still
+named for it. What is still missing:
 
-- the shape is still hard coded (rectangle or circle, selected by a `#define`) and
-  precomputed into a fixed 20 000 point buffer
-- there is a control API but no scan path interface, so the host still cannot send geometry
-- the 8 MB PSRAM is not used
-- the fiber laser's relays can be switched, but there is no power-up sequencer, no
-  PWM/analog power control and no reading of the laser's status inputs yet
-- `PICO_BOARD` is `weact_studio_rp2350b_core`, a development board rather than
-  this PCB; the pin map above is correct but the board definition is not
+- **the four opto status inputs (GP29-GP32) are not read**, so the fiber laser's
+  power-up sequence is open-loop: CPU-C knows what it commanded, never what the laser
+  did. `laserPower` and `laserGate` are read-backs of the setpoint, not measurements.
+- **a layer transfer is paced, not flow-controlled.** CPU-B spaces chunks by
+  `CPUC_CHUNK_GAP_MS` and does not read CPU-C's acks while sending; see
+  [../CPU-B/README.md](../CPU-B/README.md).
+- **no field distortion correction.** The mm scale is a nominal linear map of 0-250 mm
+  onto 16 bits, still to be measured against known parked positions.
+- **the built-in demo shape is hard coded** -- `int shape = SHAPE_RECTANGLE;` in `main()`,
+  changed by editing and rebuilding -- and is precomputed into a fixed `MAX_POINTS`
+  (20 000) buffer. That is only the self-test pattern; real geometry arrives as G-code.
 - it contains a leftover debug pin, `pio_gpio_init(pio, 6)`. GP6 is outside
   PIO2's GP16-GP47 window, so that call cannot do what it looks like and should
   be removed or moved into the window
+
+Four things this list used to claim were missing are done, and confirmed on hardware:
+
+- **the host can send geometry.** `startLayerTransfer` / `startLayer` / `resumeLayer` /
+  `abortLayer` carry one layer of G-code at a time, which `gcode.cpp` interprets.
+- **the PSRAM is used.** `layer.cpp` places the 4 MB layer buffer there with
+  `__uninitialized_psram("layer")`, so nothing is copied into it at boot.
+- **the fiber laser has a power-up sequencer and analog power control.** `setLaserPower`
+  walks the RFL-C200A guide's 4.6 order, and `laser_apply()` drives Laser_PWM through
+  `pwm_set_gpio_level`. Only the status inputs above are still unread.
+- **`PICO_BOARD` is this PCB.** `CMakeLists.txt` selects `metal_printer_v2_cpuc` from
+  `boards/`, not the WeAct module header, which had the PSRAM chip select, the flash
+  size and every default pin wrong for Control Board V2.
 
 The intended firmware is a custom port of
 [OpenGalvo](https://github.com/Dev-Fernandez/OpenGalvo), originally written for

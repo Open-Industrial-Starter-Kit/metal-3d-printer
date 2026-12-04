@@ -46,6 +46,29 @@ RP2350B (`PICO_RP2350A 0`, 48 GPIO). Do not let the Pico extension rewrite
 `-DADD_USB_SERIAL=ON` to drive the grblHAL stream from the CPU-A USB-C port
 instead of the UART0 link to CPU-B, which is useful on the bench.
 
+**Flashing CPU-A needs the BOOTSEL button once.** The production build
+(`ADD_USB_SERIAL=OFF`, in `CPU-A/build`) brings up no USB CDC port, so picotool
+cannot see the board and there is no reset-via-baud to use; no reset or boot line
+runs from CPU-B either. Hold BOOTSEL on CPU-A with its own USB-C cabled to the
+host, then:
+
+```
+picotool load -f -x -v CPU-A/build/grblHAL.uf2
+```
+
+**After that first flash, `$UF2` replaces the button.** grblHAL registers a `$UF2`
+command that calls `rom_reset_usb_boot`. Both the handler and its registration used
+to sit inside `#if USB_SERIAL_CDC` in `driver.c`, which meant the one build that
+needed them — the UART one — was the only build without them; they are now
+unconditional. `$UF2` arrives on whatever stream grblHAL is listening to, here the
+UART0 link from CPU-B, so the host sends it through `enableCPUAPassthrough` and
+CPU-A drops into the bootloader with no hands on the machine. Its USB-C still has to
+be cabled for the RP2350 drive to appear; without the cable the board simply waits in
+the bootloader until it is reset, flash untouched.
+
+CPU-B and CPU-C need no button at all — see
+[CPU-C/README.md](CPU-C/README.md#flashing).
+
 Axis pins, as wired on the Control Board V2:
 
 | Axis | STEP | DIR | ENABLE | LIMIT |

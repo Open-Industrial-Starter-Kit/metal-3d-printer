@@ -3056,14 +3056,25 @@ static bool assign_step_sm (PIO *pio, uint *sm, uint32_t pin)
 
 #endif
 
-//UF2 bootloader entry via command
-#if USB_SERIAL_CDC
+// UF2 bootloader entry via command.
+//
+// Deliberately NOT behind USB_SERIAL_CDC. CPU-A's production build is the UART
+// one (ADD_USB_SERIAL=OFF): it brings up no USB CDC port, so it has neither a
+// console of its own nor the SDK's reset-via-baud, and with this compiled out
+// the only way to reflash it was the BOOTSEL button. $UF2 arrives on whatever
+// stream grblHAL is listening to -- here the UART0 link from CPU-B, which the
+// host reaches through enableCPUAPassthrough -- and rom_reset_usb_boot() is a
+// bootrom call that needs no USB stack of its own to run.
+//
+// CPU-A's own USB-C still has to be cabled to the host for the RP2350 drive to
+// appear. Without the cable the board just sits in the bootloader until it is
+// reset; the firmware in flash is untouched, so a power cycle brings it back.
+static on_report_options_ptr on_report_options;
 
 status_code_t enter_uf2 (sys_state_t state, char *args)
 {
-
     hal.stream.write("[MSG:Warning: Entering UF2 Bootloader]" ASCII_EOL);
-    hal.delay_ms(100, NULL);
+    hal.delay_ms(100, NULL); // let the message drain before the stream stops
 
     rom_reset_usb_boot(0, 0); // enter bootloader
 
@@ -3072,11 +3083,11 @@ status_code_t enter_uf2 (sys_state_t state, char *args)
 
 static void onReportOptions (bool newopt)
 {
+    on_report_options(newopt);
+
     if(!newopt)
         report_plugin("Bootloader Entry", "0.01");
 }
-
-#endif // USB_SERIAL_CDC
 
 #ifdef SD_SHIFT_REGISTER
 
@@ -3357,8 +3368,6 @@ bool driver_init (void)
     aux_ctrl_claim_ports(aux_claim_explicit, NULL);
     aux_ctrl_claim_out_ports(aux_out_claim_explicit, NULL);
 
-#if USB_SERIAL_CDC
-
 // Register $UF2 bootloader command
 
     static const sys_command_t boot_command_list[] = {
@@ -3370,11 +3379,14 @@ bool driver_init (void)
         .commands = boot_command_list
     };
 
+    // Chain, the way every other plugin in this tree does. driver_init() runs
+    // before any of them, so this used to be the first assignment and could get
+    // away with clobbering -- but it is no longer conditional, and a handler
+    // dropped here silently costs another plugin its $I line.
+    on_report_options = grbl.on_report_options;
     grbl.on_report_options = onReportOptions;
 
     system_register_commands(&boot_commands);
-
-#endif // USB_SERIAL_CDC
 
 #if WIFI_ENABLE
     wifi_init();
