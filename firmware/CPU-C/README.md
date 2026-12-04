@@ -14,6 +14,7 @@ position.
 | File | Purpose |
 | --- | --- |
 | **[xy2_100.pio](xy2_100.pio)** | PIO programs that generate the XY2-100 frames |
+| **[laser_uart.pio](laser_uart.pio)** | PIO software UART for the laser's RS-232 link, because the board crosses the pair (see below) |
 | **[galvo_test_with_relays.cpp](galvo_test_with_relays.cpp)** | Bring-up test: streams a rectangle or circle to the head and toggles the ±15 V relays |
 | **[json_api.h](json_api.h)** / **[json_api.cpp](json_api.cpp)** | JSON control API (see below) |
 | **[CMakeLists.txt](CMakeLists.txt)** | Pico SDK project (SDK 2.3.0) |
@@ -31,9 +32,26 @@ Verified against the CPU-C sheet of the V2 schematic:
 | `PIOYDATA` | GP34 | AM26LS31 → `YCH±` |
 | `PIOCLOCK` | GP35 | AM26LS31 → `CLK±` |
 | `PIOSYNC` | GP36 | AM26LS31 → `SYNC±` |
+| `Laser_PWM` | GP21 | → 0–10 V analog power setpoint, DB25 12 |
+| `Laser_MOD+` | GP22 | → DB25 15, the fast on/off gate |
+| `Laser_EN` | GP23 | → DB25 18, emission enable |
+| `Interlock_RLY` | GP24 | relay, the DB25 interlock pin pairs |
+| `LaserRemoteON` | GP25 | relay, `REMOTE_ON` |
+| `LaserPowerON` | GP26 | relay, `REMOTE_PWRON` |
+| `LaserErrRST` | GP27 | → DB25 21, fault reset |
+| `LaserRedLight` | GP28 | → DB25 17, red guide beam |
+| `LaserUartTX` ⚠ | **GP38** | → `RFL_UARTTX` → SP3223 pin 15 **R1OUT** — a chip *output* |
+| `LaserUartRX` ⚠ | **GP39** | → `RFL_UARTRX` → SP3223 pin 13 **T1IN** — a chip *input* |
 
 The head is unpowered until firmware closes K6 and K7, so nothing moves until
 GP19 and GP20 are driven high.
+
+⚠ **The RS-232 pair is crossed on the board, and the net names lie.** `RFL_UARTTX` is
+named from the *laser's* side, so it carries data *to* CPU-C — and it lands on GP38. The
+upshot is that the transceiver wants CPU-C's **transmit on GP39** and its **receive on
+GP38**, which is the exact opposite of what the RP2350 can do: GP38 is only ever UART1 TX
+or CTS, GP39 only UART1 RX or RTS. See
+[`laserSerial`](#laserserial--the-rfl-c200as-own-service-link).
 
 ### xy2_100.pio
 
@@ -155,6 +173,11 @@ reply still *looks* like well-formed JSON.
 | `{"type":"command","commandType":"pauseLayer"}` | `"result":"success"`, or `layerNotScanning` |
 | `{"type":"command","commandType":"resumeLayer"}` | `"result":"success"` |
 | `{"type":"command","commandType":"abortLayer"}` | `"result":"success"` |
+| `{"type":"command","commandType":"setLaserPower","power":10}` | the power-up sequence — see below |
+| `{"type":"command","commandType":"setLaserRedLight","value":true}` | `"result":"success"` — needs `EEABC` once, see below |
+| `{"type":"command","commandType":"laserSerial","command":"STA"}` | `sent`, `reply`, and a decoded `STA` bitfield |
+| `{"type":"command","commandType":"laserUartTest","seconds":8}` | `sent`, `received`, `sample` |
+| `{"type":"command","commandType":"laserUartPins","blinkSeconds":10,"blinkPin":39}` | pad function and level for GP38/GP39 |
 
 `setGalvoStreaming` controls the built-in test rectangle. It is **off at boot**, so nothing
 sweeps when the board powers up; turn it on only when you want the hardcoded shape as a
@@ -232,15 +255,31 @@ current state of all of them.
 **Every relay is open at boot** and only closes when something asks, so powering the board
 energises nothing.
 
-The three Raycus control lines CPU-C never asserts — `Laser_EN` (GP23, DB25 18),
-`LaserErrRST` (GP27, DB25 21) and `LaserRedLight` (GP28, DB25 17) — are **driven LOW at
+The Raycus control lines CPU-C never asserts — `Laser_EN` (GP23, DB25 18) and
+`LaserErrRST` (GP27, DB25 21, which now also carries the red beam) — are **driven LOW at
 boot** rather than left unconfigured. Unconfigured means input with the pad pull-down, which
 is roughly the same 0 V but is not *held*: leakage or a 24 V switching edge could lift it
-past the driver's threshold. LOW is the right level because it is the level these pads were
-actually at during the first successful power-up (2026-12-02, POWER and LASER lit, ALARM
-dark, no emission) — **not** because the schematic says so. The inversion through the
-TPM40V5NS3 stage in the 24 V domain is unresolved, so that level is empirical; resolve it by
-measuring DB25 18 against 20 with the connector unplugged, not by re-reading sheet 6.
+past the driver's threshold.
+
+**LOW is deasserted, and this is settled.** These signals go through **U17, a TM74HC245**
+octal bus transceiver — `OE` to GND, `DIR` to 5 V, A→B, 5 V domain — which is
+**non-inverting**, so the GPIO level is the DB25 level. Earlier notes here claimed a
+TPM40V5NS3 stage in the 24 V domain whose inversion was unresolved; that was wrong, and
+those FETs drive the *relays*. Two independent confirmations: the 2026-12-04 emission test
+only fires with `LASER_EN_ASSERTED 1`, and **D67 follows `setLaserRedLight` exactly**.
+
+Each buffered output has an indicator LED, so the board diagnoses itself — `pulsePin` a line
+and watch its LED with the laser cold. The fan-out runs **opposite** to the pin order:
+
+| Net | DB25 | LED |
+| --- | --- | --- |
+| `PWM_IN_Buf` | — | D71 |
+| `MOD+_Buf` | 15 | D70 |
+| `Laser_EN_Buf` | 18 | D69 |
+| `Err_RST_Buf` | 21 | D68 |
+| `RED_Ctrl_Buf` | 17 | D67 |
+
+D67 is the leftmost of the five; D69 is the known-good reference, proven by emission.
 
 `setGalvoPower` deliberately drives **both** K6 and K7 from one command. They are separate
 nets on the board, but the scan head needs a symmetric supply and energising +15 V without
@@ -274,21 +313,183 @@ power setpoint to zero and the `MOD+` gate low. Powering the laser up is not arm
 this command deliberately cannot do the second. `Laser_EN` (DB25 pin 18) is held LOW from
 boot and no code path anywhere in this firmware ever raises it.
 
-### `setLaserRedLight` — the guide beam, and the polarity test
+### `setLaserRedLight` — the guide beam
 
 ```json
 {"type":"command","commandType":"setLaserRedLight","value":true}
 ```
 
-`RED_Ctrl`, DB25 17. 0.1–1 mW of visible red (guide §4.7.5), nothing at 1080 nm, nothing
-armed. The laser enters red-light external control mode by itself 20 s after power-on, so
-this works as soon as `setLaserPower` has finished. Refused with `laserNotPowered` until
-all three relays are closed.
+0.1–1 mW of visible red (guide §4.7.5), nothing at 1080 nm, nothing armed. The laser enters
+red-light external control mode by itself 20 s after power-on, so this works as soon as
+`setLaserPower` has finished. Refused with `laserNotPowered` until all three relays are
+closed.
 
-**Run this before any emission test.** DB25 17 and 18 share return pin 20 and the same
-FET driver on this board, so whichever GPIO level lights the red beam is the level that
-asserts `Laser_EN`. That is the one thing about this board still assumed rather than
-measured — see `LASER_EN_ASSERTED`, which is the single place to flip it.
+**It drives DB25 17, and it works — confirmed on hardware 2026-12-04.**
+
+Getting there took a detour worth recording, because the symptom pointed everywhere except
+the cause. The beam would not light, while **D67 tracked the command perfectly** — so
+GP28 → U17 → `RED_Ctrl_Buf` → DB25 17 was good all the way to the connector. A brief
+experiment moved the beam to DB25 21, on the strength of Appendix 1 §7 calling external
+red-light control "the level of pin21"; **D68 then tracked it just as faithfully and the
+beam stayed dark.** Two good board paths, no beam.
+
+The laser was ignoring the DB25 entirely, because **the aiming beam powers up in INTERNAL
+control mode**. `STA` bit 27 is `0 = internal / 1 = external`, and it read 0. One `EEABC`
+over the [service link](#laserserial--the-rfl-c200as-own-service-link) flipped it, and the
+beam lit from pin 17 on the next press:
+
+```
+STA: 851984     aimingBeamExternal: false     ← ignores DB25 17
+EEABC
+STA: 135069712  aimingBeamExternal: true      ← same value + bit 27
+```
+
+**So a cold laser may need `EEABC` once before this command does anything.** Whether the
+setting survives a power cycle is *not* established. If the beam goes dead after a
+power-up, read `STA` bit 27 before suspecting the board — D67 will look perfect either way.
+
+Pin 17 is also the right pin on the documents: the DB25 table and §4.7.5 both say 17, two
+sources against Appendix 1's lone "pin21". And pin 21 is `Err_RST`, which the beam must not
+squat on — the table calls it "low level = error reset", so a beam that idles LOW would
+hold the laser in error reset permanently.
+
+### `laserSerial` — the RFL-C200A's own service link
+
+```json
+{"type":"command","commandType":"laserSerial","command":"STA"}
+```
+
+RS-232 to the laser, 9600 8N1, no flow control. DB25 5 (the laser's TX) and 6 (its RX)
+reach CPU-C through an SP3223 (U15). Commands are uppercase ASCII terminated by CR; the
+laser answers every one, and answers `BCMD` to anything it does not recognise, so a wrong
+guess is refused rather than acted on.
+
+**Send `STA` first.** Its reply is decoded for you:
+
+```json
+{"from":"cpuc","result":"success","sent":"STA","reply":"STA: 135069712","sta":135069712,
+ "aimingBeamExternal":true,"aimingBeamOn":false,"externalAdMode":true,
+ "externalEnableMode":true,"modulationEnabled":false,"laserReady":false,
+ "mainPowerOn":false,"remMode":false,"emitting":false,"laserError":true,
+ "opticalInterlockOpen":false}
+```
+
+**Bit 27 settled the red beam.** `aimingBeamExternal: false` means the laser drives the
+guide beam itself and ignores DB25 17 entirely — see
+[`setLaserRedLight`](#setlaserredlight--the-guide-beam). `EEABC` hands it over.
+
+Two of those answer questions older than the red beam: **`externalAdMode`** says whether
+the power setpoint on DB25 12 means anything at all (if it is false the laser runs at its
+own internal setting, which may be full 200 W), and **`externalEnableMode`** says whether
+`Laser_EN` on DB25 18 is honoured — which the emission test could not distinguish, because
+a self-enabling laser fires either way.
+
+| Allowed | | Refused, by name and reason | |
+| --- | --- | --- | --- |
+| `STA` | status bitfield | `EMON` | starts emission |
+| `ABN` / `ABF` | aiming beam on / off, no DB25 pin involved | `ELE` | lets the control interface enable the laser |
+| `EEABC` | **enable external aiming-beam control** — hand the beam to DB25 17 | `EGM` | enables external modulation mode |
+| `DEABC` | disable it; the beam answers this link instead | `MPWRON` | turns the main power supply on |
+| `EMOFF`, `MPWROFF` | always allowed; they only make things safer | `SDC`, `SPW`, `SPRR` | set current, pulse width, repetition rate |
+| `DLE`, `DGM`, `DEC`, `EEC`, `RIP` | mode and query commands that cannot emit | | |
+
+It is a **whitelist**, because the same wire that reads status can start a 200 W beam.
+Extending it is one line in `json_api.cpp` and should be a deliberate act.
+
+Refused with `busy` while a scan is running or the power sequencer is mid-step: the
+exchange blocks for up to 500 ms, and the 2 Mbaud link to CPU-B cannot be left unread that
+long. `laserNoReply` means the laser's own air switch and key are off — this link is
+independent of the three relays CPU-C closes.
+
+**The command set is inferred.** The C200A manual references a "Table 9" of commands that
+it never prints; these come from the RFL-C2000S-HP guide, whose serial parameters and UDP
+port match the C200A manual exactly. `BCMD` in the reply means they do not transfer.
+
+#### Why this link is a PIO UART and not `uart1`
+
+**The RS-232 pair is crossed on Control Board V2.** This cost a long debugging session and
+will cost another if it is ever "tidied up" back onto the hardware UART.
+
+| | net | SP3223 pin | which is a… |
+| --- | --- | --- | --- |
+| **GP38** | `RFL_UARTTX` (via R107, 0 Ω) | 15 = `R1OUT` | receiver **output** |
+| **GP39** | `RFL_UARTRX` (via R108, 0 Ω) | 13 = `T1IN` | driver **input** |
+
+The transceiver therefore wants CPU-C's **transmit on GP39** and its **receive on GP38**.
+The RP2350 function mux offers precisely the opposite and nothing else — GP38 can only be
+UART1 TX or CTS, GP39 only UART1 RX or RTS — so **`uart1` cannot serve this link in either
+direction.** It compiles, it configures without error, it clocks bytes at exactly the right
+baud rate, and nothing ever comes back. Worse, GP38 as UART1 TX parks a push-pull driver
+against `R1OUT` through a 0 Ω link; that only survived because the SP3223 sits in
+auto-shutdown while the laser is off. **Never set GP38 to a UART function.**
+
+[`laser_uart.pio`](laser_uart.pio) is the stock 8N1 PIO UART instead, TX on GP39 and RX on
+GP38, running on **PIO0** — the galvo owns PIO2, and PIO1 is spare. Two details are
+load-bearing:
+
+- `boards/metal_printer_v2_cpuc.h` sets `PICO_RP2350A 0`, so PIO pin numbers are real
+  0–47 values rather than having bit 5 ignored.
+- On RP2350B a PIO block reaches pins **0–31 or 16–47, never both**, so
+  `pio_set_gpio_base(pio0, 16)` must run *before* any pin configuration. Without it GP38
+  silently becomes GP6.
+
+**How it was proven, and how to re-prove it:** see
+[`laserUartPins`](#laseruartpins--which-pad-is-which) below. The schematic alone is not
+enough — the net labels are written from the laser's point of view, which is exactly the
+trap that produced the crossing in the first place.
+
+### `laserUartTest` — is anything leaving the pad?
+
+```json
+{"type":"command","commandType":"laserUartTest","seconds":8}
+```
+
+Transmits continuously for 1–20 s (default 8) and counts what comes back:
+
+```json
+{"result":"success","seconds":6.0,"sent":5768,"received":0,"sample":""}
+```
+
+`sent / seconds` should be **≈960 bytes/s** at 9600 baud 8N1, which confirms the state
+machine is clocked correctly. It sends `'U'` (0x55 — alternating bits, the most edges per
+byte) and **deliberately never sends a carriage return**, so the stream cannot parse as a
+command no matter what the laser makes of it. Nothing here can emit.
+
+Why it exists: a single `STA` is four bytes, about 4 ms of line activity followed by a
+500 ms wait — a 0.6 % duty cycle that no eye will catch on an activity LED. This drives the
+line hard enough to see.
+
+**The loopback test.** With the DB25 unplugged from the laser, short its **pins 5 and 6**
+together and run this again. `received` should then track `sent`, proving
+GP39 → PIO → SP3223 → DB25 → back → SP3223 → GP38 end to end with no laser involved. That
+splits "our side is broken" from "the laser is not answering" once and for all.
+
+### `laserUartPins` — which pad is which
+
+```json
+{"type":"command","commandType":"laserUartPins","blinkSeconds":10,"blinkPin":39}
+```
+
+Reports what each pad is actually doing, and optionally hand-drives one of them at 1 Hz so
+its activity LED can be watched:
+
+```json
+{"result":"success","txPin":39,"rxPin":38,"txFunction":6,"rxFunction":6,
+ "txLevel":1,"rxLevel":1,"blinkSeconds":10.0,"blinkPin":39,"toggles":20}
+```
+
+Function **6 is PIO0**; 11 would be `UART_AUX`, 5 plain SIO, 31 unassigned. Both pads
+should idle **high** — a UART rests in the mark state.
+
+`blinkPin` accepts only GP38 or GP39, drives at reduced strength (2 mA) in case the pad
+faces a chip output, and hands the pin back to the PIO UART afterwards. This is what
+established the crossing: **driving GP38 blinks D63, driving GP39 blinks D64.**
+
+> **Reading those LEDs correctly matters.** D63 (R177) and D64 (R178) each hang from the
+> **5 V** rail through 1 K into their net, so they light when the net is pulled **LOW**.
+> They are green, so a 3.3 V idle-high line leaves them fully dark — there is no partial
+> glow to interpret. Steady-on means the net is held low; what proves a connection is a
+> **change**, not brightness.
 
 ### `laserTest` — hold-to-fire emission
 
@@ -788,9 +989,10 @@ named for it. What is still missing:
   (20 000) buffer. That is only the self-test pattern; real geometry arrives as G-code.
 - it contains a leftover debug pin, `pio_gpio_init(pio, 6)`. GP6 is outside
   PIO2's GP16-GP47 window, so that call cannot do what it looks like and should
-  be removed or moved into the window
+  be removed or moved into the window. (Each PIO block has its own window:
+  `json_api.cpp` sets PIO0's base to 16 independently for the laser UART.)
 
-Four things this list used to claim were missing are done, and confirmed on hardware:
+Five things this list used to claim were missing are done, and confirmed on hardware:
 
 - **the host can send geometry.** `startLayerTransfer` / `startLayer` / `resumeLayer` /
   `abortLayer` carry one layer of G-code at a time, which `gcode.cpp` interprets.
@@ -802,6 +1004,11 @@ Four things this list used to claim were missing are done, and confirmed on hard
 - **`PICO_BOARD` is this PCB.** `CMakeLists.txt` selects `metal_printer_v2_cpuc` from
   `boards/`, not the WeAct module header, which had the PSRAM chip select, the flash
   size and every default pin wrong for Control Board V2.
+- **the laser's RS-232 service link works** (2026-12-04). `laserSerial` reaches the
+  RFL-C200A and `STA` comes back decoded. It runs on a PIO software UART because the board
+  crosses the pair — `uart1` physically cannot drive it. That link is what finally lit the
+  **red guide beam**, which needed `EEABC` to leave internal aiming-beam mode; the board
+  had been driving DB25 17 correctly the whole time.
 
 The intended firmware is a custom port of
 [OpenGalvo](https://github.com/Dev-Fernandez/OpenGalvo), originally written for

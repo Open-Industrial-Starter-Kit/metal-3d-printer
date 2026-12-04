@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include "pico/stdlib.h"
 #include "hardware/psram.h"
+#include "hardware/pio.h"
+#include "laser_uart.pio.h"
 #include "layer.h"
 #include "gcode.h"
 
@@ -15,6 +17,126 @@ static bool laser_is_powered(void)
     return api_state.laser_interlock
         && api_state.laser_remote_on
         && api_state.laser_main_power;
+}
+
+// ---------------------------------------------------------------------------
+// RFL-C200A service link (RS-232).
+//
+// DB25 5 (the laser's TX) and 6 (its RX) reach CPU-C through an SP3222. 9600 8N1, no flow
+// control, uppercase ASCII terminated by CR. The laser answers every command, and answers
+// "BCMD\r" to one it does not recognise -- so a wrong guess is refused rather than acted
+// on. That matters, because this command set is read out of the RFL-C2000S-HP guide: the
+// C200A's own manual references a "Table 9" of commands that it never prints. The serial
+// parameters and the UDP port in that guide match the C200A manual exactly, which is the
+// reason for thinking the rest carries over, but it remains an inference until STA
+// answers with something other than BCMD.
+//
+// Why this exists: the red guide beam does not light from DB25 17 or 21, and the board is
+// not at fault -- D67 and D68 both follow the command. The laser is almost certainly in
+// aiming-beam INTERNAL control mode, where the DB25 pin is ignored by design. STA bit 27
+// says which mode it is in, and EEABC switches it to external.
+// The pair is CROSSED on this board, and these two numbers are the whole point of the PIO
+// UART. Proven on the bench: driving GP38 blinks D63 (net RFL_UARTTX, which is U15 pin 15
+// R1OUT, a receiver OUTPUT), and driving GP39 blinks D64 (net RFL_UARTRX, which is U15
+// pin 13 T1IN, a driver INPUT). The transceiver wants our transmit on GP39.
+//
+// RP2350's function mux offers GP38 only as UART1 TX or CTS, and GP39 only as UART1 RX or
+// RTS -- precisely backwards -- so hardware UART1 cannot serve this link at all. Using it
+// also parks a push-pull TX driver on R1OUT through a 0R link, which is why that is gone.
+#define LASER_UART_TX_PIN   39   // -> RFL_UARTRX -> U15 T1IN  -> DB25 6, the laser's RX
+#define LASER_UART_RX_PIN   38   // <- RFL_UARTTX <- U15 R1OUT <- DB25 5, the laser's TX
+#define LASER_UART_BAUD     9600
+#define LASER_UART_REPLY_MS 500
+
+// PIO0 and PIO1 are both free; the galvo owns PIO2 and must not be disturbed.
+#define LASER_PIO           pio0
+#define LASER_PIO_GPIO_BASE 16   // RP2350B: a PIO reaches pins 0-31 or 16-47, not both
+
+// Brought up on first use rather than at boot: nothing on this link runs unless asked, so
+// an unused service port costs the timing-critical main loop nothing.
+static bool s_laser_uart_ready = false;
+static uint s_laser_tx_sm = 0;
+static uint s_laser_rx_sm = 1;
+
+static void laser_uart_begin(void)
+{
+    if (s_laser_uart_ready) return;
+
+    // Must happen before any pin config on this block: both pins live above 31.
+    pio_set_gpio_base(LASER_PIO, LASER_PIO_GPIO_BASE);
+
+    const uint tx_off = pio_add_program(LASER_PIO, &laser_uart_tx_program);
+    const uint rx_off = pio_add_program(LASER_PIO, &laser_uart_rx_program);
+
+    s_laser_tx_sm = (uint)pio_claim_unused_sm(LASER_PIO, true);
+    s_laser_rx_sm = (uint)pio_claim_unused_sm(LASER_PIO, true);
+
+    laser_uart_tx_init(LASER_PIO, s_laser_tx_sm, tx_off, LASER_UART_TX_PIN, LASER_UART_BAUD);
+    laser_uart_rx_init(LASER_PIO, s_laser_rx_sm, rx_off, LASER_UART_RX_PIN, LASER_UART_BAUD);
+
+    s_laser_uart_ready = true;
+}
+
+// A whitelist, not a blacklist, because the same wire that reads status can start a 200 W
+// beam -- EMON does exactly that. Extending this is one line, and should be deliberate.
+static const char *const LASER_CMD_ALLOWED[] = {
+    "STA",      // the status bitfield; bit 27 is the aiming-beam control mode
+    "ABN",      // aiming beam ON  -- works in INTERNAL mode, no DB25 pin involved
+    "ABF",      // aiming beam OFF
+    "EEABC",    // ENABLE external aiming-beam control: hand the beam to DB25 17
+    "DEABC",    // disable it again: the beam then answers this link
+    "EMOFF",    // stop emission. Always allowed; it only ever makes things safer
+    "MPWROFF",  // main power off, likewise
+    "DLE",      // forbid enabling the laser from the control interface
+    "DGM",      // external modulation mode off
+    "DEC",      // AD power-control mode off
+    "EEC",      // AD power-control mode on. Changes what the setpoint MEANS -- see STA
+                // bit 4 -- but cannot by itself emit
+    "RIP",      // read IP address
+};
+
+// Named one by one so a refusal can say WHY, which is more use than "not allowed".
+static const struct { const char *cmd; const char *why; } LASER_CMD_REFUSED[] = {
+    { "EMON",   "startsEmission" },
+    { "ELE",    "letsTheControlInterfaceEnableTheLaser" },
+    { "EGM",    "enablesExternalModulationMode" },
+    { "MPWRON", "turnsTheMainPowerSupplyOn" },
+    { "SDC",    "setsLaserCurrent" },
+    { "SPW",    "setsPulseWidth" },
+    { "SPRR",   "setsPulseRepetitionRate" },
+};
+
+// Send one command, wait for its reply. Blocking on purpose: a reply is a few ms at 9600
+// baud, and the caller refuses to run while a scan is in flight. The CPU-B link is 2 Mbaud
+// and its 32 byte FIFO fills in ~160 us, so blocking here mid-stream would drop bytes --
+// the guard is what makes this safe, not the timeout.
+static bool laser_uart_xfer(const char *cmd, char *reply, size_t reply_len)
+{
+    laser_uart_begin();
+
+    while (laser_uart_rx_readable(LASER_PIO, s_laser_rx_sm))   // drop anything stale
+        (void)laser_uart_rx_getc(LASER_PIO, s_laser_rx_sm);
+
+    for (const char *q = cmd; *q; q++)
+        laser_uart_tx_putc(LASER_PIO, s_laser_tx_sm, *q);
+    laser_uart_tx_putc(LASER_PIO, s_laser_tx_sm, '\r');
+
+    size_t n = 0;
+    const absolute_time_t deadline = make_timeout_time_ms(LASER_UART_REPLY_MS);
+    while (absolute_time_diff_us(get_absolute_time(), deadline) > 0) {
+        if (!laser_uart_rx_readable(LASER_PIO, s_laser_rx_sm)) {
+            tight_loop_contents();
+            continue;
+        }
+        const char c = laser_uart_rx_getc(LASER_PIO, s_laser_rx_sm);
+        if (c == '\r' || c == '\n') {
+            if (n > 0) break;                   // end of reply
+            continue;                           // leading terminator, keep waiting
+        }
+        if (n + 1 < reply_len) reply[n++] = c;
+    }
+    reply[n] = '\0';
+    return n > 0;
 }
 
 // Designated initialisers, not positional ones. This list used to be positional, and
@@ -422,17 +544,214 @@ static void handle_command(api_source_t src, const char *json)
                  "\"result\":\"success\",\"pin\":%d,\"times\":%d", (int)pin, n);
         api_send(src, pb);
 
+    } else if (strcmp(what, "laserSerial") == 0) {
+
+        // Talk to the RFL-C200A on its own RS-232 service link. See the block at the top
+        // of this file for the protocol, where the command set came from, and why only a
+        // whitelist of commands is allowed through.
+        //
+        // The one to send first is STA. Its reply is decoded below, and bit 27 settles the
+        // red-beam question outright: 0 = the laser controls the beam itself and the DB25
+        // pin is ignored, 1 = the DB25 pin drives it. EEABC switches 0 -> 1.
+        char cmd[24];
+        if (!json_get_string(json, "command", cmd, sizeof(cmd))) {
+            api_fail(src, "missingJsonKey"); return;
+        }
+        for (char *q = cmd; *q; q++)
+            if (*q >= 'a' && *q <= 'z') *q = (char)(*q - 'a' + 'A');
+
+        for (size_t i = 0; i < sizeof(LASER_CMD_REFUSED) / sizeof(LASER_CMD_REFUSED[0]); i++)
+            if (strcmp(cmd, LASER_CMD_REFUSED[i].cmd) == 0) {
+                api_fail(src, LASER_CMD_REFUSED[i].why); return;
+            }
+
+        bool allowed = false;
+        for (size_t i = 0; i < sizeof(LASER_CMD_ALLOWED) / sizeof(LASER_CMD_ALLOWED[0]); i++)
+            if (strcmp(cmd, LASER_CMD_ALLOWED[i]) == 0) { allowed = true; break; }
+        if (!allowed) { api_fail(src, "commandNotAllowed"); return; }
+
+        // Not while anything is moving: this blocks for up to LASER_UART_REPLY_MS, and the
+        // 2 Mbaud link to CPU-B cannot be left unread that long.
+        if (gcode_is_running() || api_state.laser_seq_step != 0) { api_fail(src, "busy"); return; }
+
+        char reply[64];
+        if (!laser_uart_xfer(cmd, reply, sizeof(reply))) {
+            // Silence, not a refusal. The laser has to be powered for its control board to
+            // answer, and this link is independent of the three relays, so being "powered"
+            // here means its own air switch and key, not anything CPU-C closed.
+            api_fail(src, "laserNoReply"); return;
+        }
+
+        // Keep the reply printable: it is going into a JSON string.
+        char safe[64];
+        size_t n = 0;
+        for (const char *q = reply; *q && n < sizeof(safe) - 1; q++)
+            if (*q != '"' && *q != '\\' && (unsigned char)*q >= 0x20) safe[n++] = *q;
+        safe[n] = '\0';
+
+        char body[480];
+        const char *num = strchr(safe, ':');
+        if (strcmp(cmd, "STA") == 0 && num != NULL) {
+            const uint32_t v = (uint32_t)strtoul(num + 1, NULL, 10);
+            #define STA_BIT(b) ((v >> (b)) & 1u ? "true" : "false")
+            snprintf(body, sizeof(body),
+                     "\"result\":\"success\",\"sent\":\"%s\",\"reply\":\"%s\",\"sta\":%lu,"
+                     "\"aimingBeamExternal\":%s,\"aimingBeamOn\":%s,"
+                     "\"externalAdMode\":%s,\"externalEnableMode\":%s,"
+                     "\"modulationEnabled\":%s,\"laserReady\":%s,\"mainPowerOn\":%s,"
+                     "\"remMode\":%s,\"emitting\":%s,\"laserError\":%s,"
+                     "\"opticalInterlockOpen\":%s",
+                     cmd, safe, (unsigned long)v,
+                     STA_BIT(27), STA_BIT(8), STA_BIT(4), STA_BIT(18), STA_BIT(12),
+                     STA_BIT(9), STA_BIT(11), STA_BIT(21), STA_BIT(15), STA_BIT(19),
+                     STA_BIT(30));
+            #undef STA_BIT
+        } else {
+            snprintf(body, sizeof(body),
+                     "\"result\":\"success\",\"sent\":\"%s\",\"reply\":\"%s\"%s",
+                     cmd, safe,
+                     strncmp(safe, "BCMD", 4) == 0
+                         ? ",\"warning\":\"laserDidNotRecogniseTheCommand\"" : "");
+        }
+        api_send(src, body);
+
+    } else if (strcmp(what, "laserUartTest") == 0) {
+
+        // Bring-up diagnostic for the laser's RS-232 link, usable with the laser OFF --
+        // the SP3223 runs from board 5 V and does not care.
+        //
+        // Why this exists rather than just repeating laserSerial: "STA\r" is four bytes,
+        // about 4 ms of line activity, followed by a 500 ms wait for a reply. That is a
+        // 0.6% duty cycle on the RFL_UARTRX activity LED by U15, which no eye will catch.
+        // This transmits continuously instead, so the LED is unmistakably lit.
+        //
+        // It sends 'U' (0x55) -- alternating bits, the most edges per byte, and crucially
+        // NOT a carriage return. The laser's protocol terminates every command with CR, so
+        // a stream containing none can never parse as a command, whatever the laser makes
+        // of it. Nothing here can emit.
+        //
+        // LOOPBACK: with the DB25 unplugged from the laser, short its pins 5 and 6
+        // together. Then received should track sent, which proves GP38 -> UART1 -> SP3223
+        // -> DB25 -> back -> SP3223 -> GP39 end to end with no laser involved. That splits
+        // "our side is broken" from "the laser is not answering" once and for all.
+        if (gcode_is_running() || api_state.laser_seq_step != 0) { api_fail(src, "busy"); return; }
+
+        double secs = 8.0;
+        json_get_double(json, "seconds", &secs);
+        if (secs < 1.0)  secs = 1.0;
+        if (secs > 20.0) secs = 20.0;
+
+        laser_uart_begin();
+        while (laser_uart_rx_readable(LASER_PIO, s_laser_rx_sm))
+            (void)laser_uart_rx_getc(LASER_PIO, s_laser_rx_sm);
+
+        uint32_t sent = 0, got = 0;
+        char first[24];
+        size_t fn = 0;
+        const absolute_time_t end = make_timeout_time_ms((uint32_t)(secs * 1000.0));
+        while (absolute_time_diff_us(get_absolute_time(), end) > 0) {
+            if (laser_uart_tx_writable(LASER_PIO, s_laser_tx_sm)) {
+                laser_uart_tx_putc(LASER_PIO, s_laser_tx_sm, 'U');
+                sent++;
+            }
+            while (laser_uart_rx_readable(LASER_PIO, s_laser_rx_sm)) {
+                const char c = laser_uart_rx_getc(LASER_PIO, s_laser_rx_sm);
+                got++;
+                if (fn + 1 < sizeof(first) && (unsigned char)c >= 0x20 &&
+                    c != '"' && c != '\\')
+                    first[fn++] = c;
+            }
+        }
+        first[fn] = '\0';
+
+        char body[224];
+        snprintf(body, sizeof(body),
+                 "\"result\":\"success\",\"seconds\":%.1f,\"sent\":%lu,\"received\":%lu,"
+                 "\"sample\":\"%s\"", secs, (unsigned long)sent, (unsigned long)got, first);
+        api_send(src, body);
+
+    } else if (strcmp(what, "laserUartPins") == 0) {
+
+        // Diagnostic for "D64 is solid on". D64 (R178) hangs off 5 V and sinks into the
+        // RFL_UARTRX net, so it lights when that net is pulled LOW. RFL_UARTRX is our
+        // TRANSMIT line (GP38) -- a UART idles in the mark state, HIGH, so at rest D64
+        // should be DARK and only flicker on data. Solid on means GP38 is sitting low.
+        //
+        // This reports what the pad is actually doing -- its function select and its level
+        // -- and can then take GP38 off the UART and drive it by hand at 1 Hz:
+        //   D64 blinks  -> pad and LED are fine, so the fault is the UART function select.
+        //   D64 stays on-> GP38 never reaches that net: wrong pin, or R108 (0R) is missing.
+        // Expect function 11 (GPIO_FUNC_UART_AUX) on both pins; 5 would be SIO, 31 NULL.
+        //
+        // Safe at any time: GP38/GP39 are the RS-232 service pair. They arm nothing, and
+        // with the laser off nothing is even listening.
+        if (gcode_is_running() || api_state.laser_seq_step != 0) { api_fail(src, "busy"); return; }
+
+        double blink = 0.0;
+        json_get_double(json, "blinkSeconds", &blink);
+        if (blink < 0.0)  blink = 0.0;
+        if (blink > 20.0) blink = 20.0;
+
+        // Which of the pair to hand-drive. Only these two, and only ever one at a time:
+        // if the board turns out to wire this pin to the SP3223's R1OUT rather than its
+        // T1IN, driving it puts two push-pull outputs against each other through a 0R
+        // link, so the drive strength is dropped to 2 mA below to bound that current.
+        double bpin = (double)LASER_UART_TX_PIN;
+        json_get_double(json, "blinkPin", &bpin);
+        const int bp = (int)bpin;
+        if (bp != LASER_UART_TX_PIN && bp != LASER_UART_RX_PIN) {
+            api_fail(src, "badPin");
+            return;
+        }
+
+        laser_uart_begin();
+        const int fn_tx = (int)gpio_get_function(LASER_UART_TX_PIN);
+        const int fn_rx = (int)gpio_get_function(LASER_UART_RX_PIN);
+        const int lv_tx = gpio_get(LASER_UART_TX_PIN) ? 1 : 0;
+        const int lv_rx = gpio_get(LASER_UART_RX_PIN) ? 1 : 0;
+
+        uint32_t toggles = 0;
+        if (blink > 0.0) {
+            gpio_init(bp);
+            gpio_set_dir(bp, true);
+            gpio_set_drive_strength(bp, GPIO_DRIVE_STRENGTH_2MA);
+            bool lvl = true;
+            const absolute_time_t end = make_timeout_time_ms((uint32_t)(blink * 1000.0));
+            while (absolute_time_diff_us(get_absolute_time(), end) > 0) {
+                gpio_put(bp, lvl);
+                lvl = !lvl;
+                toggles++;
+                sleep_ms(500);
+            }
+            gpio_put(bp, 1);   // leave it in the mark state, not low
+            // hand the pad back to the PIO UART so laserSerial still works afterwards
+            pio_gpio_init(LASER_PIO, bp);
+        }
+
+        char body[256];
+        snprintf(body, sizeof(body),
+                 "\"result\":\"success\",\"txPin\":%d,\"rxPin\":%d,"
+                 "\"txFunction\":%d,\"rxFunction\":%d,\"txLevel\":%d,\"rxLevel\":%d,"
+                 "\"blinkSeconds\":%.1f,\"blinkPin\":%d,\"toggles\":%lu",
+                 LASER_UART_TX_PIN, LASER_UART_RX_PIN, fn_tx, fn_rx, lv_tx, lv_rx,
+                 blink, bp, (unsigned long)toggles);
+        api_send(src, body);
+
     } else if (strcmp(what, "setLaserRedLight") == 0) {
 
-        // RED_Ctrl, DB25 17. 0.1-1 mW of visible red (guide 4.7.5) -- no 1080 nm, no
+        // The red guide beam: 0.1-1 mW of visible red (guide 4.7.5) -- no 1080 nm, no
         // arming, nothing that needs a watchdog. The laser puts itself into red-light
         // external control mode 20 s after power-on, so this works as soon as the
         // sequencer has finished.
         //
-        // RUN THIS BEFORE ANY EMISSION TEST. Pins 17 and 18 share return pin 20 and the
-        // same FET driver, so the GPIO level that lights the red beam is the level that
-        // asserts Laser_EN -- which is the one thing about this board that is still
-        // guessed rather than measured. See LASER_EN_ASSERTED.
+        // [2026-12-04] Now drives DB25 21, not DB25 17. Pin 17 is proven good all the way
+        // to the connector -- D67 tracks this command -- and the laser ignores it, so this
+        // follows Appendix 1 section 7, which says external red-light control is "the level
+        // of pin21". See LASER_RED_LIGHT_PIN for why, and for what it means that this is
+        // the same line as Err_RST.
+        //
+        // This no longer settles the polarity: that was resolved from the schematic and the
+        // emission test. See LASER_EN_ASSERTED.
         if (!json_get_bool(json, "value", &value)) { api_fail(src, "missingJsonKey"); return; }
         if (!laser_is_powered()) { api_fail(src, "laserNotPowered"); return; }
 

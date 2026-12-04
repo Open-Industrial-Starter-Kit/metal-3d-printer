@@ -107,28 +107,52 @@
 // deterministic -- a held 0 V instead of a weak pull-down that leakage or a noisy 24 V
 // switching edge could lift past the driver's threshold.
 //
-// The inversion is NOT resolved. Sheet 6 takes these through TPM40V5NS3 FETs in the 24 V
-// domain (Q16-Q18 and their 4.7K gate resistors), and an open-drain stage inverts, so
-// "high asserts" at the DB25 does not mean "high asserts" at the GPIO. Do not change these
-// levels from the sheet. Measure instead: DB25 unplugged and the laser cold, toggle the pin
-// with pulsePin and watch DB25 18 against 20.
+// The inversion IS resolved, 2026-12-04, and the old note here was wrong. Sheet 6 does not
+// take these through the TPM40V5NS3 FETs -- those drive the relays. These five signals
+// (PWM_IN, MOD+, Laser_EN, Err_RST, RED_Ctrl) go through U17, a TM74HC245 octal bus
+// transceiver: OE tied to GND so the outputs are always on, DIR tied to 5 V so the
+// direction is A->B, VCC 5 V. A plain NON-INVERTING buffer. The GPIO level is the DB25
+// level, and LOW at boot really is the deasserted, safe state.
+//
+// Confirmed twice, from opposite directions: the 2026-12-04 emission test only works with
+// LASER_EN_ASSERTED 1, and D67 follows setLaserRedLight exactly.
+//
+// Every buffered output carries its own indicator LED, which makes the board
+// self-diagnosing -- pulsePin a line and watch its LED with the laser cold. The fan-out
+// runs OPPOSITE to the pin order, so do not count along the row:
+//   PWM_IN_Buf=D71  MOD+_Buf=D70  Laser_EN_Buf=D69  Err_RST_Buf=D68  RED_Ctrl_Buf=D67
+// D67 is the leftmost of the five. D69 is the known-good reference, since emission proved
+// that line end to end.
 #define LASER_EN_PIN             23   // Laser_EN       -> DB25 18, emission enable
 #define LASER_ERR_RST_PIN        27   // LaserErrRST    -> DB25 21, fault reset
-#define LASER_RED_LIGHT_PIN      28   // LaserRedLight  -> DB25 17, red guide beam
-#define LASER_CTRL_INACTIVE      0    // see above: measured, not read off the schematic
 
-// The level that ASSERTS one of those three lines. At the DB25 the laser wants a high:
-// the guide is explicit -- "connect 5V between pin18 and pin20" to enable emission
-// (4.7.3 step 5), "high level=emitting red light" for RED_Ctrl (pin 17 table entry).
-// What is NOT known is what the board does between this GPIO and that pin. An
-// open-drain FET stage inverts, and these go through TPM40V5NS3s.
+// [2026-12-04] DB25 17 is correct, and the beam now works. SETTLED on hardware.
 //
-// So this constant is a GUESS, and it is deliberately the only place that guess is
-// written down. Resolve it with the red beam, not with a meter and not with the sheet:
-// setLaserRedLight drives GP28, pins 17 and 18 share return pin 20 and the same driver,
-// and 0.1-1 mW of visible red tells you the answer across the room with nothing armed.
-// If the red beam comes on when this says 1, it is right for Laser_EN too. If the beam
-// only appears with it set to 0, flip it here -- one line, both signals.
+// The board was never at fault: D67 tracked this command on pin 17 the whole time (and
+// D68 tracked it on pin 21 during a brief experiment), so both paths were good to the
+// connector. Pin 17 is also what the DB25 table and 4.7.5 both say, two sources against
+// Appendix 1's lone "pin21" -- and pin 21 is Err_RST, which the beam must not squat on:
+// "low level=error reset", so a beam idling LOW would hold the laser in error reset.
+//
+// The laser was simply ignoring the DB25, because the aiming beam powers up in INTERNAL
+// control mode. STA bit 27 is 0=internal / 1=external, and it read 0. Sending "EEABC"
+// over the RS-232 service link flipped it to 1 (STA 851984 -> 135069712, the same value
+// plus bit 27) and the beam lit from this pin on the next press.
+//
+// SO: a cold laser may need "EEABC" once before this command does anything. Whether the
+// setting survives a power cycle is NOT yet established -- if the beam goes dead again
+// after power-up, read STA bit 27 before suspecting the board. See the README's
+// "laserSerial" section; the link itself runs on a PIO UART, not uart1.
+#define LASER_RED_LIGHT_PIN      28   // LaserRedLight -> DB25 17, red guide beam
+
+#define LASER_CTRL_INACTIVE      0    // deasserted: non-inverting buffer, so LOW
+
+// The level that ASSERTS one of those lines. SETTLED 2026-12-04, no longer a guess.
+// At the DB25 the laser wants a high: "connect 5V between pin18 and pin20" to enable
+// emission (4.7.3 step 5), "high level=emitting red light" for RED_Ctrl (pin 17 table
+// entry). The board between GPIO and DB25 is U17, a non-inverting 74HC245 -- see above --
+// so HIGH here is HIGH at the connector. The emission test of 2026-12-04 ran with this at
+// 1 and the laser fired, which is the end-to-end proof.
 #define LASER_EN_ASSERTED        1
 
 // Beam control, driven per point by the G-code interpreter.

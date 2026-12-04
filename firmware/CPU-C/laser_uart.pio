@@ -1,0 +1,111 @@
+; laser_uart.pio -- a software 8N1 UART for the RFL-C200A RS-232 service link.
+;
+; WHY THIS IS NOT THE HARDWARE UART.
+;
+; The board crosses the RS-232 pair. Traced on the V2 schematic and confirmed on the
+; bench by driving each pad and watching its activity LED:
+;
+;   GP38 -> D63 -> net RFL_UARTTX -> U15 (SP3223EEA) pin 15 = R1OUT, a receiver OUTPUT
+;   GP39 -> D64 -> net RFL_UARTRX -> U15 (SP3223EEA) pin 13 = T1IN,  a driver   INPUT
+;
+; So the transceiver wants our TRANSMIT on GP39 and our RECEIVE on GP38. The RP2350's
+; function mux offers the exact opposite and nothing else: GP38 can only be UART1 TX or
+; UART1 CTS, GP39 only UART1 RX or UART1 RTS. Hardware UART1 therefore cannot work on
+; this pair in either direction -- and worse, configuring GP38 as UART1 TX puts a
+; push-pull driver against R1OUT through a 0R link. PIO has no such pin restriction, so
+; the direction comes from here instead.
+;
+; Both programs are the stock pico-examples 8N1 UART: 8 PIO clocks per bit, so the state
+; machine clock divider is sys_clk / (8 * baud).
+
+.program laser_uart_tx
+.side_set 1 opt
+
+    pull       side 1 [7]   ; assert stop bit / idle mark, or stall with the line idle
+    set x, 7   side 0 [7]   ; preload bit counter, assert start bit for 8 clocks
+bitloop:
+    out pins, 1             ; shift one bit out, LSB first
+    jmp x-- bitloop   [6]   ; 8 cycles per bit
+
+.program laser_uart_rx
+
+start:
+    wait 0 pin 0            ; stall until the start bit arrives
+    set x, 7   [10]         ; preload counter, delay to the middle of bit 0
+bitloop:
+    in pins, 1
+    jmp x-- bitloop [6]
+    jmp pin good_stop       ; stop bit must be high
+    irq 4 rel               ; framing error or break: flag it,
+    wait 1 pin 0            ; wait for idle,
+    jmp start               ; and drop the bad frame rather than pushing it
+good_stop:
+    push
+
+% c-sdk {
+#include "hardware/clocks.h"
+
+// Both halves live on one PIO block whose GPIO base is set to 16, because on RP2350B a
+// PIO instance reaches either pins 0-31 or 16-47 and this pair sits in the upper window.
+static inline void laser_uart_tx_init(PIO pio, uint sm, uint offset, uint pin, uint baud)
+{
+    // Park the pad at the idle mark before PIO takes it, so bringing the link up never
+    // looks like a start bit to the laser.
+    gpio_init(pin);
+    gpio_set_dir(pin, true);
+    gpio_put(pin, 1);
+
+    pio_gpio_init(pio, pin);
+    pio_sm_set_consecutive_pindirs(pio, sm, pin, 1, true);
+
+    pio_sm_config c = laser_uart_tx_program_get_default_config(offset);
+    sm_config_set_out_pins(&c, pin, 1);
+    sm_config_set_sideset_pins(&c, pin);
+    sm_config_set_out_shift(&c, true, false, 32);   // shift right: LSB first
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
+    sm_config_set_clkdiv(&c, (float)clock_get_hz(clk_sys) / (8 * baud));
+
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+
+static inline void laser_uart_rx_init(PIO pio, uint sm, uint offset, uint pin, uint baud)
+{
+    pio_gpio_init(pio, pin);
+    pio_sm_set_consecutive_pindirs(pio, sm, pin, 1, false);
+    gpio_pull_up(pin);   // harmless against R1OUT, and keeps the line idle if it floats
+
+    pio_sm_config c = laser_uart_rx_program_get_default_config(offset);
+    sm_config_set_in_pins(&c, pin);     // for WAIT and IN
+    sm_config_set_jmp_pin(&c, pin);     // for the stop-bit JMP
+    sm_config_set_in_shift(&c, true, false, 32);
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
+    sm_config_set_clkdiv(&c, (float)clock_get_hz(clk_sys) / (8 * baud));
+
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+
+static inline void laser_uart_tx_putc(PIO pio, uint sm, char ch)
+{
+    pio_sm_put_blocking(pio, sm, (uint32_t)(uint8_t)ch);
+}
+
+static inline bool laser_uart_tx_writable(PIO pio, uint sm)
+{
+    return !pio_sm_is_tx_fifo_full(pio, sm);
+}
+
+static inline bool laser_uart_rx_readable(PIO pio, uint sm)
+{
+    return !pio_sm_is_rx_fifo_empty(pio, sm);
+}
+
+// The 8 received bits land in the TOP byte of the 32-bit ISR, so read byte 3 of the FIFO
+// rather than the word.
+static inline char laser_uart_rx_getc(PIO pio, uint sm)
+{
+    io_rw_8 *rxfifo_shift = (io_rw_8 *)&pio->rxf[sm] + 3;
+    return (char)*rxfifo_shift;
+}
+%}

@@ -44,6 +44,7 @@ pico_enable_stdio_uart(galvo_test 0)
         target_link_libraries(galvo_test pico_stdlib hardware_pio hardware_uart hardware_psram hardware_pwm)
 
 pico_generate_pio_header(galvo_test ${CMAKE_CURRENT_LIST_DIR}/xy2_100.pio)
+pico_generate_pio_header(galvo_test ${CMAKE_CURRENT_LIST_DIR}/laser_uart.pio)
 target_link_libraries(galvo_test pico_stdlib hardware_pio hardware_uart hardware_psram hardware_pwm)
 
 pico_add_extra_outputs(galvo_test)
