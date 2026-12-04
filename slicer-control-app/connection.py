@@ -407,7 +407,7 @@ _SILENT_KEYS = frozenset({
     "machineStatus",
     "machinePositionX", "machinePositionY", "machinePositionZ",
     "jobPositionX",     "jobPositionY",     "jobPositionZ",
-    "currentFeedRate",  "feedRateOverride",
+    "currentFeedRate",  "feedRateOverride", "currentSpindleRPM",
     "gcodeFileList", "fileList",
     "openedFileName", "openedGcodeFileName",
     "cpuaPassthroughStatus",
@@ -445,6 +445,10 @@ _REPLY_KEYS = {
     "positions": {"machinePositionX", "machinePositionY", "machinePositionZ",
                   "jobPositionX", "jobPositionY", "jobPositionZ"},
     "currentFeedRate": {"currentFeedRate"},
+    # grbl's spindle report, which on this machine is the DIODE laser's
+    # power. $30=100 makes the S word a percentage, so the number needs no
+    # rescaling here -- see the dispatch below.
+    "currentSpindleRPM": {"currentSpindleRPM"},
     "getFeedRateOverride": {"feedRateOverride"},
     "jobProgress": {"jobProgress", "currentFileLine", "totalFileLines",
                     "estimatedRemainingSeconds"},
@@ -478,7 +482,7 @@ _CPUC_STATUS_KEYS = frozenset({"galvoStreaming", "uptimeMs"})
 #: an unknown request is shown (better a mislabelled line than a missing one),
 #: unless what arrived is visibly one of these.
 _POLLED_GETS = ("status", "positions", "currentFeedRate",
-                "getFeedRateOverride",
+                "currentSpindleRPM", "getFeedRateOverride",
                 "jobProgress", "fileList", "openedGcodeFileName",
                 "getStatus")
 _POLLED_REPLY_KEYS = tuple(_REPLY_KEYS[g] for g in _POLLED_GETS)
@@ -586,7 +590,9 @@ class Connection(QObject):
     position_changed(dict)            keys: mx, my, mz, ma, jx, jy, jz, ja
     file_list_changed(list)           list of {'fileName', 'fileSize', 'fileDate'}
     opened_file_changed(str | None)
-    feed_rate_changed(int)            mm/min
+    feed_rate_changed(int)            mm/min, the gantry only (CPU-A/grbl)
+    diode_power_changed(float)        %, the gantry diode (CPU-A/grbl S word)
+    fiber_power_changed(float, bool)  %, and whether the gate is open (CPU-C)
     feed_override_changed(int)        %
     serial_state_changed(bool, str)   (connected, message)
     log_received(str, str)            (text, css-color)
@@ -601,6 +607,8 @@ class Connection(QObject):
     file_list_changed        = Signal(list)
     opened_file_changed      = Signal(object)   # str | None
     feed_rate_changed        = Signal(int)
+    diode_power_changed      = Signal(float)
+    fiber_power_changed      = Signal(float, bool)
     feed_override_changed    = Signal(int)
     serial_state_changed     = Signal(bool, str)
     log_received             = Signal(str, str)
@@ -679,6 +687,13 @@ class Connection(QObject):
         self._laser_seq: int = 0
         #: CPU-C's last reported mirror position (mm of field).
         self._galvo_pos: tuple[float, float] = (0.0, 0.0)
+        #: Laser setpoints, as percentages. Two separate lasers: the diode
+        #: on the gantry runs off grbl's spindle output via CPU-A, the
+        #: fiber off CPU-C's own PWM. Neither is a measurement -- both are
+        #: read-backs of what was commanded.
+        self._diode_power: float = 0.0
+        self._fiber_power: float = 0.0
+        self._fiber_gate: bool = False
 
         # Snapshot for duplicate suppression
         self._last_status: str | None = None
@@ -872,6 +887,26 @@ class Connection(QObject):
             self._send_silent(msg)
         else:
             self.send(msg)
+
+    @property
+    def diode_power(self) -> float:
+        """The gantry diode's commanded power, percent.
+
+        grbl's own spindle report, so it is already scaled by the spindle
+        override. With ``$30=100`` full scale is 100, which makes the raw
+        number a percentage with nothing to convert.
+        """
+        return self._diode_power
+
+    @property
+    def fiber_power(self) -> tuple[float, bool]:
+        """The fiber's commanded setpoint in percent, and its gate.
+
+        The gate matters: a rapid between two marks shuts it while leaving
+        the setpoint where it was, so a non-zero power with a shut gate is
+        the normal state mid-scan and means no light is coming out.
+        """
+        return self._fiber_power, self._fiber_gate
 
     @property
     def galvo_position(self) -> tuple[float, float]:
@@ -1091,6 +1126,7 @@ class Connection(QObject):
         "jobPositionX": 0.0, "jobPositionY": 0.0,
         "jobPositionZ": 0.0, "jobPositionA": 0.0, "jobPositionB": 0.0,
         "currentFeedRate": 0, "feedRateOverride": 100,
+        "currentSpindleRPM": 0,
         "dryRunEnabled": False,
         "dryRunActive": False, "procedureBusy": False,
         "jobRunning": False, "jobPaused": False, "jobResuming": False,
@@ -1528,6 +1564,11 @@ class Connection(QObject):
             self._send_silent({"type": "get", "getType": "positions"})
             if t % 5 == 0:
                 self._send_silent({"type": "get", "getType": "currentFeedRate"})
+                # The diode's power, on the same slow tick. It is grbl's
+                # spindle report, which only changes when a line commands a
+                # new S -- not something that needs watching at frame rate.
+                self._send_silent({"type": "get",
+                                   "getType": "currentSpindleRPM"})
             # jobProgress is poll-only in the firmware (it never pushes), and
             # it drives the job bar / ETA / preview progress coloring. Poll only
             # when a job is actually running (mobile parity); file list / opened
@@ -1633,6 +1674,21 @@ class Connection(QObject):
             if red != self._laser_red:
                 self._laser_red = red
                 self.laser_red_light_changed.emit(red)
+
+        # The fiber's own setpoint, read back from CPU-C. Before the
+        # galvoX/galvoY block below, which returns early on a malformed pair --
+        # anything after it would be skipped on the one reply most likely to be
+        # truncated.
+        if "laserPower" in p:
+            try:
+                pct = float(p["laserPower"])
+            except (TypeError, ValueError):
+                pct = None
+            gate = bool(p.get("laserGate"))
+            if pct is not None and (pct, gate) != (self._fiber_power,
+                                                   self._fiber_gate):
+                self._fiber_power, self._fiber_gate = pct, gate
+                self.fiber_power_changed.emit(pct, gate)
 
         if "galvoX" in p and "galvoY" in p:
             try:
@@ -1745,6 +1801,19 @@ class Connection(QObject):
                 self.feed_rate_changed.emit(int(p["currentFeedRate"]))
             except (TypeError, ValueError):
                 pass
+
+        # Diode laser power. grbl calls this the spindle speed, and CPU-B
+        # passes the name through; on this machine that output drives the
+        # diode. Emitted unconditionally rather than on a change, because the
+        # read-out has nothing else to seed it from on reconnect.
+        if ok and "currentSpindleRPM" in p:
+            try:
+                pct = float(p["currentSpindleRPM"])
+            except (TypeError, ValueError):
+                pct = None
+            if pct is not None and pct != self._diode_power:
+                self._diode_power = pct
+                self.diode_power_changed.emit(pct)
 
         # Overrides
         if ok and "feedRateOverride" in p:

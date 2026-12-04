@@ -135,6 +135,23 @@ the firmware has no continuous jog for either, so holding does not start one. Th
 **The A axis** also shows its position in the right panel permanently — it used to appear
 only in Rotary Mode.
 
+**Three read-outs sit at the foot of the right panel, from three different sources**, which
+is why each carries a tooltip naming its own. **Feed Rate** is the *gantry's* alone: grbl's
+number, reported by CPU-A through CPU-B. It says nothing about the mirrors — CPU-C has its
+own scan speed, set per block and not polled — so a galvo-only job leaves it at zero while
+the machine is working.
+
+**Diode Laser** is grbl's spindle report. On this machine that output drives the diode, and
+with `$30=100` the number is already a percentage, so nothing is converted on the way. It is
+also already scaled by the spindle override.
+
+**Fiber Laser** is CPU-C's own setpoint, from `laserPower` in its `getStatus` (see
+`../firmware/CPU-C/README.md`). It is **dimmed while the beam gate is shut**, which is the
+normal state between marks: a rapid inside a scan closes the gate and leaves the setpoint
+alone, so an undimmed figure would claim a beam in every gap. Neither power is a
+measurement — both are read-backs of what was commanded. The RFL-C200A's power monitor is
+not wired to the board.
+
 **Not yet connected to this machine at all:** nothing here knows about layers, the galvo,
 the recoater or CPU-C. Driving a build means using CPU-B's `sendFileToCPUC` and CPU-C's
 layer API, neither of which this app calls yet.

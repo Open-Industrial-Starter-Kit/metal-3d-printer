@@ -99,6 +99,21 @@ typedef struct {
     uint32_t laser_test_deadline_ms; // refresh by this time or main() drops the beam
     uint32_t laser_test_started_ms;  // when this burst began, for the absolute cap
 
+    // What laser_apply() last wrote to the hardware, for getStatus to report.
+    //
+    // Set at the choke point rather than at each caller, so it covers the
+    // program's S word, laserTest and every gate-off path alike -- there is no
+    // way to change the beam without passing through there. Read-back of a
+    // commanded value, not a measurement: the RFL-C200A's own power monitor is
+    // not wired to this board.
+    //
+    // The two are reported separately because they are separately true. A
+    // rapid inside a scan is (gate shut, setpoint unchanged), so the setpoint
+    // alone would claim a beam between marks, and the gate alone would hide
+    // what the next mark will fire at.
+    float    laser_applied_pct;      // 0..100, the analog setpoint on Laser_PWM
+    bool     laser_gate_open;        // Laser_MOD+, the thing that lets light out
+
     // Manual galvo positioning. setGalvoPosition parks the mirrors at one point instead of
     // running the sweep: main() packs the XY2-100 frames and pushes one of each, and the PIO
     // repeats the last word whenever its FIFO is empty, so the head holds there.

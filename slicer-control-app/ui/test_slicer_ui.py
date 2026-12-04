@@ -705,9 +705,11 @@ def the_fiber_button_is_dead_for_the_whole_power_sequence():
         # failure of the thing under test. This one was the red guide beam.
         laser_red_light_changed = Signal(bool)
         machine_flags_changed = Signal(dict); feed_rate_changed = Signal(object)
+        diode_power_changed = Signal(float); fiber_power_changed = Signal(float, bool)
         galvo_power = None; galvo_position = (0.0, 0.0)
         laser_power = False; laser_sequence = 0
         laser_red_light = False
+        diode_power = 0.0; fiber_power = (0.0, False)
         is_serial_connected = True; is_offline_link = False
         def __init__(self): super().__init__(); self.sent = []
         def flags(self): return {}

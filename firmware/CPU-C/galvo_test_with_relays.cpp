@@ -321,6 +321,13 @@ static void laser_apply(bool on, float power)
     if (power > 1.0f) power = 1.0f;
     pwm_set_gpio_level(LASER_PWM_PIN, (uint16_t)(power * (LASER_PWM_WRAP - 1)));
     gpio_put(LASER_MOD_PIN, on);
+
+    // Mirror it into api_state so getStatus can report it. Recorded after the
+    // clamp, so what the app shows is what the pins carry and not what a
+    // caller asked for. Two stores at the frame rate, same as the position
+    // write-back below.
+    api_state.laser_applied_pct = power * 100.0f;
+    api_state.laser_gate_open   = on;
 }
 
 // Feeds the PIO from the interpreter. Paced by the TX FIFO rather than a delay: push while

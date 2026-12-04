@@ -222,7 +222,10 @@ static void handle_get(api_source_t src, const char *json)
         return;
     }
 
-    char body[384];   // 319 chars at idle: getStatus truncated uptimeMs mid-number at 320
+    // getStatus is the longest reply and the one that grows: 319 chars at idle
+    // before laserPower/laserGate, 358 with them. It truncated uptimeMs
+    // mid-number at 320, which read as a rebooting board. Keep the slack.
+    char body[448];
 
     if (strcmp(what, "getFirmwareVersion") == 0) {
         snprintf(body, sizeof(body),
@@ -237,6 +240,7 @@ static void handle_get(api_source_t src, const char *json)
                  "\"laserInterlock\":%s,\"laserMainPower\":%s,\"laserRemoteOn\":%s,"
                  "\"laserSequence\":%d,"
                  "\"laserPowered\":%s,\"laserRedLight\":%s,\"laserEmitting\":%s,"
+                 "\"laserPower\":%.1f,\"laserGate\":%s,"
                  "\"galvoX\":%.3f,\"galvoY\":%.3f,"
                  "\"shape\":%d,\"numPoints\":%d,\"uptimeMs\":%lu",
                  JSON_API_FIRMWARE_VERSION,
@@ -249,6 +253,8 @@ static void handle_get(api_source_t src, const char *json)
                  laser_is_powered() ? "true" : "false",
                  api_state.laser_red_light ? "true" : "false",
                  api_state.laser_test_on ? "true" : "false",
+                 (double)api_state.laser_applied_pct,
+                 api_state.laser_gate_open ? "true" : "false",
                  api_state.galvo_position_x_mm, api_state.galvo_position_y_mm,
                  api_state.shape, api_state.num_points,
                  (unsigned long)to_ms_since_boot(get_absolute_time()));

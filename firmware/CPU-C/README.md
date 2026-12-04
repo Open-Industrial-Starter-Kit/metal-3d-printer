@@ -129,7 +129,7 @@ CPU-C's command set, so the two can be extended independently.
 | --- | --- |
 | `{"type":"serialPing"}` | `"result":"success"` |
 | `{"type":"get","getType":"getFirmwareVersion"}` | `"firmwareVersion":"0.1.0-bringup"` |
-| `{"type":"get","getType":"getStatus"}` | `firmwareVersion`, `galvoStreaming`, `galvoPower`, `laserInterlock`, `laserMainPower`, `laserRemoteOn`, `galvoX`, `galvoY`, `shape`, `numPoints`, `uptimeMs` |
+| `{"type":"get","getType":"getStatus"}` | `firmwareVersion`, `galvoStreaming`, `galvoPower`, `laserInterlock`, `laserMainPower`, `laserRemoteOn`, `laserSequence`, `laserPowered`, `laserRedLight`, `laserEmitting`, `laserPower`, `laserGate`, `galvoX`, `galvoY`, `shape`, `numPoints`, `uptimeMs` |
 
 `getStatus` is the longest reply this API builds: 319 characters of body at idle, which
 overflowed a `char body[320]` and silently truncated the last field — `uptimeMs` read `2`
@@ -174,6 +174,26 @@ sweep:
 CPU-C packs one XY2-100 frame per axis and pushes a single copy of each. Nothing needs to
 repeat it: the PIO programs reload with a **non-blocking** `pull`, so once the FIFO is empty
 they keep re-shifting the last word and the head holds that position indefinitely.
+
+### `laserPower` and `laserGate`
+
+Both are read-backs of what was **commanded**, not measurements: the RFL-C200A's own power
+monitor is not wired to this board, so these say what the pins carry, nothing about what came
+out of the fibre.
+
+`laserPower` is the analog setpoint on `Laser_PWM` as a percentage, recorded inside
+`laser_apply()` after the clamp. That is the one choke point every path goes through -- the
+program's `S` word, `laserTest`, and every gate-off -- so there is no way to change the beam
+without it being seen here.
+
+`laserGate` is `Laser_MOD+`, the signal that actually lets light out. The two are separate
+because they are separately true: a rapid inside a scan shuts the gate while leaving the
+setpoint where it was, so a non-zero `laserPower` with `laserGate:false` is the normal state
+between marks. Reading the power alone would claim a beam that is not there; reading the gate
+alone would hide what the next mark is about to fire at. The app shows the figure dimmed while
+the gate is shut for exactly this reason.
+
+Both reset to 0/false on boot, like `galvoPower` and `galvoX`/`galvoY`.
 
 Setting a position turns **`galvoStreaming` off**, because a parked point would otherwise be
 overwritten by the next sweep frame microseconds later. Turn streaming back on explicitly

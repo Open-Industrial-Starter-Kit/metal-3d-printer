@@ -143,8 +143,40 @@ class RightPanel(QFrame):
         self._sep.setStyleSheet(f"background: {BORDER}; border: none;")
         self._lay.addWidget(self._sep)
 
-        # ── Feed rate read-out ──────────────────────────────────────────────
+        # ── Feed rate and the two laser powers ──────────────────────────────
+        #
+        # Three read-outs from three different places, which is why each says
+        # where it comes from. The feed rate is the gantry's alone: it is
+        # grbl's number, reported by CPU-A through CPU-B, and it says nothing
+        # about how fast the mirrors are sweeping (CPU-C has its own speed, set
+        # per block and not polled). The diode runs off the same grbl spindle
+        # output, so its power arrives by the same route. The fiber is CPU-C's
+        # own PWM and arrives on the CPU-C link.
+        #
+        # Both powers are percentages because S is a percentage on both lasers
+        # now ($30=100 on grbl, GCODE_S_MAX 100 on CPU-C), so there is nothing
+        # to convert and no scale for the two to disagree about.
         self._feed_lbl = self._metric_row(self._lay, "feed-rate", "Feed\nRate", "mm/min")
+        self._feed_lbl.parent().setToolTip(
+            "Gantry feed rate, from grbl on CPU-A.\n"
+            "The galvo's scan speed is set per block on CPU-C and is not "
+            "reported here.")
+
+        self._diode_lbl = self._metric_row(
+            self._lay, "laser", "Diode\nLaser", "%")
+        self._diode_lbl.parent().setToolTip(
+            "Diode laser power, from grbl's spindle report on CPU-A.\n"
+            "Already scaled by the spindle override.")
+
+        self._fiber_pwr_lbl = self._metric_row(
+            self._lay, "laser", "Fiber\nLaser", "%")
+        self._fiber_pwr_lbl.parent().setToolTip(
+            "Fiber laser setpoint, read back from CPU-C.\n"
+            "Dimmed when the beam gate is shut, which it is between marks.")
+        #: Held, not just displayed: a rescale re-runs the label's own style
+        #: hook and would wipe the dim, so _apply_scale re-applies it.
+        self._fiber_pct: float = 0.0
+        self._fiber_gate_open: bool = False
 
         self._lay.addStretch()
 
@@ -165,6 +197,7 @@ class RightPanel(QFrame):
         self._galvo_lbl.setFont(font(11, bold=True))
         self._fiber_lbl.setFont(font(11, bold=True))
         self._refresh_galvo()
+        self._refresh_fiber_power()
         self._status_lay.setSpacing(px(4))
         self._status_lay.setContentsMargins(px(8), px(8), px(8), px(8))
         self.status_title.setFont(font(18, bold=True))
@@ -267,6 +300,27 @@ class RightPanel(QFrame):
             colour = TXT
         self._galvo_lbl.setStyleSheet(f"color: {colour}; background: transparent;")
 
+    def set_diode_power(self, pct: float) -> None:
+        """Show the diode's commanded power."""
+        self._diode_lbl.setText(f"{pct:.0f}")
+
+    def set_fiber_power(self, pct: float, gate_open: bool = False) -> None:
+        """Show the fiber's setpoint, dimmed while the beam gate is shut.
+
+        The setpoint holds across a rapid, so a bare number would read as a
+        live beam in the gaps between marks. Dimming is the honest display:
+        the figure is still what the next mark will fire at, it just is not
+        firing now.
+        """
+        self._fiber_pct, self._fiber_gate_open = pct, gate_open
+        self._refresh_fiber_power()
+
+    def _refresh_fiber_power(self) -> None:
+        self._fiber_pwr_lbl.setText(f"{self._fiber_pct:.0f}")
+        self._fiber_pwr_lbl.setStyleSheet(
+            f"color: {TXT if self._fiber_gate_open else TXT3}; "
+            f"background: transparent;")
+
     def _metric_row(self, parent_lay, icon_name: str | None, title: str,
                     unit: str | None) -> QLabel:
         """Build a small card showing 'icon  title    <value> unit'. Returns the
@@ -315,6 +369,10 @@ class RightPanel(QFrame):
         conn.machine_status_changed.connect(self._on_machine_status)
         conn.position_changed.connect(self._update_position)
         conn.feed_rate_changed.connect(lambda v: self._feed_lbl.setText(str(v)))
+        conn.diode_power_changed.connect(self.set_diode_power)
+        self.set_diode_power(conn.diode_power)
+        conn.fiber_power_changed.connect(self.set_fiber_power)
+        self.set_fiber_power(*conn.fiber_power)
         conn.galvo_power_changed.connect(self.set_galvo_power)
         self.set_galvo_power(conn.galvo_power)
         conn.laser_power_changed.connect(self.set_laser_power)
