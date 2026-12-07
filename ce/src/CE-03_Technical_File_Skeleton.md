@@ -126,14 +126,14 @@ The instructions may be supplied in digital form. The machine must then say wher
 
 1. **General information** – manufacturer, type, serial number, version of the instructions, DoC (or where to find it), open-source licence and who is the manufacturer of a self-built machine
 2. **Intended use and limits** – materials, environments, user qualification, foreseeable misuse (CE-02 §2.1)
-3. **Safety** – laser class and residual laser risks, powder hazards, nitrogen, hot surfaces, PPE (laser eyewear for 450 nm and 1080 nm; FFP3, full-face mask EN 136 with P3 filters, or powered respirator EN 12941 TH3P; nitrile gloves; Type 5/6 antistatic coverall; ESD safety shoes; filtering respirators give no protection against nitrogen / oxygen deficiency), safety functions and how to test them, labels on the machine
+3. **Safety** – laser class and residual laser risks, powder hazards (from the powder SDS; 316L: H317, H351, H372; class D powder or sand to extinguish), nitrogen, hot surfaces, PPE (laser eyewear for 450 nm and 1080 nm; FFP3, full-face mask EN 136 with P3 filters, or powered respirator EN 12941 TH3P; nitrile gloves; Type 5/6 antistatic coverall; ESD safety shoes; filtering respirators give no protection against nitrogen / oxygen deficiency), safety functions and how to test them, labels on the machine
 4. **Description** – components, controls, indicators, operating modes, technical data (supply, noise, mass, dimensions)
 5. **Transport, installation and commissioning** – lifting, location, ventilation and O₂ monitor, gas and electrical connection, earthing, first commissioning checklist including SF1–SF7 validation
 6. **Operation** – powder handling and loading, purge, starting a build, monitoring, pause and stop, cool-down, part and powder removal, sieving and reuse of powder
 7. **Cleaning and maintenance** – schedule, filters, window and lens, recoater blade, seals, O₂ sensor replacement, safe isolation and lock-out
 8. **Fault finding** – alarms and messages, what the user may and may not do
 9. **Software** – OLOS/slicer, firmware versions, safe update procedure, network connection and cyber-security advice
-10. **Decommissioning and disposal** – powder and filter waste in closed antistatic bags, disposed of as hazardous waste; WEEE
+10. **Decommissioning and disposal** – powder and filter waste in closed antistatic bags; waste code per powder SDS (316L: 12 01 02) unless the local authority classifies contaminated filters and PPE as hazardous; WEEE
 11. **Annexes** – wiring diagrams, spare parts list, declaration of conformity, test record template
 
 # 8 Next steps for this document
