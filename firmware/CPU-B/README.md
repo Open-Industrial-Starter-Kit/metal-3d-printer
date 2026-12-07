@@ -197,7 +197,6 @@ Responses are routed back to the connection the request arrived on.
 - `fileDimensionsExceeded`
 - `softLimitExceeded`
 - `notHomed`
-- `rotaryYLock`
 - `fileCreationFailed`
 - `fileRenameFailed`
 - `fileAlreadyExists`
@@ -363,6 +362,14 @@ documented in **[../CPU-C/README.md](../CPU-C/README.md)**.
 
 ### 5.5 `moveToRotaryPosition`
 
+> **Inherited from Piccola CNC, and not this machine's.** This command and
+> `installRotary` below are the 4-axis install flow of the mill this firmware
+> came from. Their coordinates are that machine's — `G53 Y-60.78`, `G53 X72.5`
+> — and `installRotary` also sends `$HZ`, which is not safe here while homing
+> is unconfigured. The metal printer has no rotary axis: its A is the powder
+> reservoir and its B is the recoater blade. Both commands still exist and
+> still move the gantry if called. Nothing in the app calls them.
+
 **Request:**
 ```json
 {"type":"command","commandType":"moveToRotaryPosition"}
@@ -429,7 +436,6 @@ documented in **[../CPU-C/README.md](../CPU-C/README.md)**.
 {"result":"failure","error":"fileBoundsUnavailable"}
 {"result":"failure","error":"jobAlreadyRunning"}
 {"result":"failure","error":"macroAlreadyRunning"}
-{"result":"failure","error":"rotaryYLock"}
 ```
 
 **Notes:**
@@ -442,7 +448,7 @@ documented in **[../CPU-C/README.md](../CPU-C/README.md)**.
 - Curved toolpaths are framed correctly: `G2`/`G3` arcs contribute their real extent to the stored bounds, not just their endpoints, so a circular pocket or a curve-heavy profile is enclosed by the rectangle rather than cut through it. See the bounds notes in section [5.12](#512-startfiletransfer).
 - Because bounds are stored in the file at upload time, this applies to files uploaded by firmware that computes arc extents. A file uploaded by older firmware keeps its original (under-sized) bounds and must be re-uploaded to be framed accurately.
 - Fails with `fileBoundsUnavailable` when the opened file has no usable bounds — a file with no motion at all (metadata written as `EMPTY=1`), or one uploaded with its own `;MINICNC_BOUNDS` header that carries no `MIN`/`MAX` fields.
-- Fails with `jobAlreadyRunning` if a job is running or paused, `macroAlreadyRunning` if another macro is active, and `rotaryYLock` if the rotary axis is connected (the frame moves Y).
+- Fails with `jobAlreadyRunning` if a job is running or paused, and `macroAlreadyRunning` if another macro is active.
 - Moves are sent through the macro buffer and are soft-limit checked; a corner outside the work envelope aborts the frame with `softLimitExceeded`.
 
 ### 5.6 `returnJobXY0Macro`
@@ -937,7 +943,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 **Behavior:**
 - Sends `$H` to GRBL with newline terminator.
 - Rejected when a job is running or paused.
-- Rejected with `rotaryYLock` when rotary axis is connected.
 - Returns success immediately (command accepted). The command is sent to GRBL as soon as the serial channel is idle; if a previous command is still pending acknowledgement, it is queued and delivered once GRBL responds.
 - Once GRBL begins homing the machine state transitions to `Home`. When homing completes, GRBL transitions to `Idle` (success) or `Alarm` (failure). At that point a `homingCompleted` event is pushed back to the same channel that sent the original request.
 - To check whether homing has succeeded at least once since boot, call `{"type":"get","getType":"status"}` and read `homedSincePowerOn`.
@@ -960,7 +965,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 **Failures:**
 ```json
 {"result":"failure","error":"jobRunning"}
-{"result":"failure","error":"rotaryYLock"}
 ```
 
 **Async completion event (pushed when homing finishes):**
@@ -972,7 +976,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 **Behavior:**
 - Sends `$HX` to GRBL with newline terminator, homing the X axis only.
 - Rejected when a job is running or paused.
-- Rejected with `rotaryYLock` when rotary axis is connected.
 - Returns success immediately (command accepted). The command is sent to GRBL as soon as the serial channel is idle; if a previous command is still pending acknowledgement, it is queued and delivered once GRBL responds.
 - Once GRBL begins homing the machine state transitions to `Home`. When homing completes, GRBL transitions to `Idle` (success) or `Alarm` (failure). At that point a `homingCompleted` event is pushed back to the same channel that sent the original request.
 
@@ -991,7 +994,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 **Failures:**
 ```json
 {"result":"failure","error":"jobRunning"}
-{"result":"failure","error":"rotaryYLock"}
 ```
 
 **Async completion event (pushed when homing finishes):**
@@ -1003,7 +1005,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 **Behavior:**
 - Sends `$HY` to GRBL with newline terminator, homing the Y axis only.
 - Rejected when a job is running or paused.
-- Rejected with `rotaryYLock` when rotary axis is connected.
 - Returns success immediately (command accepted). The command is sent to GRBL as soon as the serial channel is idle; if a previous command is still pending acknowledgement, it is queued and delivered once GRBL responds.
 - Once GRBL begins homing the machine state transitions to `Home`. When homing completes, GRBL transitions to `Idle` (success) or `Alarm` (failure). At that point a `homingCompleted` event is pushed back to the same channel that sent the original request.
 
@@ -1033,7 +1034,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 **Behavior:**
 - Sends `$HZ` to GRBL with newline terminator, homing the Z axis only.
 - Rejected when a job is running or paused.
-- Allowed when rotary axis is connected (Z homing is always permitted).
 - Returns success immediately (command accepted). The command is sent to GRBL as soon as the serial channel is idle; if a previous command is still pending acknowledgement, it is queued and delivered once GRBL responds.
 - Once GRBL begins homing the machine state transitions to `Home`. When homing completes, GRBL transitions to `Idle` (success) or `Alarm` (failure). At that point a `homingCompleted` event is pushed back to the same channel that sent the original request.
 
@@ -1077,7 +1077,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 {"result":"failure","error":"jobRunning"}
 {"result":"failure","error":"missingJsonKey"}
 {"result":"failure","error":"softLimitExceeded"}
-{"result":"failure","error":"rotaryYLock"}
 ```
 
 - **Required keys:** x, feedRate
@@ -1127,7 +1126,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
   `relative` is true.
 - Rejected when a job is running or paused.
 - Returns `softLimitExceeded` when the commanded target is outside configured runtime soft limits.
-- Returns `rotaryYLock` when rotary axis is connected and the command would move Y.
 
 ### 5.24 `moveY`
 
@@ -1146,7 +1144,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 {"result":"failure","error":"jobRunning"}
 {"result":"failure","error":"missingJsonKey"}
 {"result":"failure","error":"softLimitExceeded"}
-{"result":"failure","error":"rotaryYLock"}
 ```
 
 - **Required keys:** y, feedRate
@@ -1157,7 +1154,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
   when `relative` is true.
 - Rejected when a job is running or paused.
 - Returns `softLimitExceeded` when the commanded target is outside configured runtime soft limits.
-- Returns `rotaryYLock` when rotary axis is connected and the command would move Y.
 
 ### 5.25 `moveZ`
 
@@ -1176,7 +1172,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 {"result":"failure","error":"jobRunning"}
 {"result":"failure","error":"missingJsonKey"}
 {"result":"failure","error":"softLimitExceeded"}
-{"result":"failure","error":"rotaryYLock"}
 ```
 
 - **Required keys:** z, feedRate
@@ -1187,7 +1182,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
   when `relative` is true.
 - Rejected when a job is running or paused.
 - Returns `softLimitExceeded` when the commanded target is outside configured runtime soft limits.
-- Returns `rotaryYLock` when rotary axis is connected and the command would move Y.
 
 ### 5.26 `moveXYZ`
 
@@ -1206,7 +1200,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 {"result":"failure","error":"jobRunning"}
 {"result":"failure","error":"missingJsonKey"}
 {"result":"failure","error":"softLimitExceeded"}
-{"result":"failure","error":"rotaryYLock"}
 ```
 
 - **Required keys:** x, y, z, feedRate
@@ -1217,7 +1210,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
   + `G90` when `relative` is true.
 - Rejected when a job is running or paused.
 - Returns `softLimitExceeded` when the commanded target is outside configured runtime soft limits.
-- Returns `rotaryYLock` when rotary axis is connected and the command would move Y.
 
 ### 5.26.1 `moveMachineX`
 
@@ -1237,7 +1229,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 {"result":"failure","error":"missingJsonKey"}
 {"result":"failure","error":"macroBufferFull"}
 {"result":"failure","error":"softLimitExceeded"}
-{"result":"failure","error":"rotaryYLock"}
 ```
 
 - **Required keys:** x, feedRate
@@ -1246,7 +1237,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 - Queues a two-line macro: `G1 F<feedRate>` followed by `G53 X<x>`.
 - Rejected when a job is running or paused.
 - Returns `softLimitExceeded` when the machine-coordinate target is outside configured runtime soft limits.
-- Returns `rotaryYLock` when rotary axis is connected and the command would move Y.
 - Both lines are sent through the macro buffer, so `waitForOk` is handled one line at a time by the existing macro mechanism.
 
 ### 5.26.2 `moveMachineY`
@@ -1267,7 +1257,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 {"result":"failure","error":"missingJsonKey"}
 {"result":"failure","error":"macroBufferFull"}
 {"result":"failure","error":"softLimitExceeded"}
-{"result":"failure","error":"rotaryYLock"}
 ```
 
 - **Required keys:** y, feedRate
@@ -1276,7 +1265,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 - Queues a two-line macro: `G1 F<feedRate>` followed by `G53 Y<y>`.
 - Rejected when a job is running or paused.
 - Returns `softLimitExceeded` when the machine-coordinate target is outside configured runtime soft limits.
-- Returns `rotaryYLock` when rotary axis is connected and the command would move Y.
 - Both lines are sent through the macro buffer, so `waitForOk` is handled one line at a time by the existing macro mechanism.
 
 ### 5.26.3 `moveMachineZ`
@@ -1297,7 +1285,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 {"result":"failure","error":"missingJsonKey"}
 {"result":"failure","error":"macroBufferFull"}
 {"result":"failure","error":"softLimitExceeded"}
-{"result":"failure","error":"rotaryYLock"}
 ```
 
 - **Required keys:** z, feedRate
@@ -1306,7 +1293,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 - Queues a two-line macro: `G1 F<feedRate>` followed by `G53 Z<z>`.
 - Rejected when a job is running or paused.
 - Returns `softLimitExceeded` when the machine-coordinate target is outside configured runtime soft limits.
-- Returns `rotaryYLock` when rotary axis is connected and the command would move Y.
 - Both lines are sent through the macro buffer, so `waitForOk` is handled one line at a time by the existing macro mechanism.
 
 ### 5.26.4 `moveMachineXYZ`
@@ -1327,7 +1313,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 {"result":"failure","error":"missingJsonKey"}
 {"result":"failure","error":"macroBufferFull"}
 {"result":"failure","error":"softLimitExceeded"}
-{"result":"failure","error":"rotaryYLock"}
 ```
 
 - **Required keys:** x, y, z, feedRate
@@ -1336,7 +1321,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 - Queues a two-line macro: `G1 F<feedRate>` followed by `G53 X<x> Y<y> Z<z>`.
 - Rejected when a job is running or paused.
 - Returns `softLimitExceeded` when the machine-coordinate target is outside configured runtime soft limits.
-- Returns `rotaryYLock` when rotary axis is connected and the command would move Y.
 - Both lines are sent through the macro buffer, so `waitForOk` is handled one line at a time by the existing macro mechanism.
 
 ### 5.27 `setFeedRateOverride`
@@ -1476,8 +1460,10 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 - **Optional keys:** relative (boolean, default false) — see [5.23](#523-movex)
 
 **Behavior:**
-- Sends `G90 G1 A<a> F<feedRate>` to GRBL (rotary A axis absolute move), or
-  `G91 G1 A<a> F<feedRate>` + `G90` with `"relative": true` (step by `a` degrees).
+- Sends `G90 G1 A<a> F<feedRate>` to GRBL (A absolute move), or
+  `G91 G1 A<a> F<feedRate>` + `G90` with `"relative": true` (step by `a`).
+- **On this machine A is the powder reservoir and B the recoater blade**, both
+  linear in millimetres. The rotary-axis reading of A is Piccola's.
 - Rejected when a job is running or paused.
 - No soft limit check is applied to the A axis.
 
@@ -1504,7 +1490,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 {"result":"failure","error":"doorOpen"}
 {"result":"failure","error":"missingJsonKey"}
 {"result":"failure","error":"notHomed"}
-{"result":"failure","error":"rotaryYLock"}
 ```
 
 - **Required keys:** feedRate, and at least one of x, y, z. For each axis key only the SIGN is
@@ -1550,8 +1535,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 - Rejected with `jobRunning` when a job is running or paused.
 - Rejected with `notHomed` until the machine has been homed since power-on (the soft-limit
   distance is computed from the machine position, which is only valid after homing).
-- Rejected with `rotaryYLock` when the rotary axis is connected and the jog includes a Y
-  component (mirrors the `move*` commands).
 - Recommended app behavior: send a `jog` on button press, then repeat it at a steady
   keep-alive interval while held (e.g. every ~100–150 ms), and send `jogCancel` on release.
   Keep the interval comfortably below `JOG_KEEPALIVE_TIMEOUT_MS` (currently 350 ms) so the
@@ -1794,14 +1777,12 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 {"result":"failure","error":"missingJsonKey"}
 {"result":"failure","error":"invalidJsonValue"}
 {"result":"failure","error":"jobRunning"}
-{"result":"failure","error":"rotaryYLock"}
 ```
 
 **Behavior:**
-- Sets the A (rotary) work offset by sending `G10 L20 P1 A<value>` to GRBL. Send `jobA: 0` to reset the rotary axis work position to zero.
+- Sets the A work offset by sending `G10 L20 P1 A<value>` to GRBL. Send `jobA: 0` to reset A's work position to zero. **On this machine A is the powder reservoir**; the recoat routine relies on `G92 A0` zeroing it before each layer's step.
 - The A axis is **not** soft-limit checked. The outgoing-line checker parses only `X`/`Y`/`Z` words and `Config.h` defines soft limits for those three axes only, so an `A` value is never range-checked and `G10 L20 P1 A<value>` is never rejected on limits.
-- Unlike `setJobX`/`setJobY`/`setJobZ`, the command is issued before the response, so a line rejected on the way out is reported as a failure rather than answered with a success the machine never acted on. The reported error follows the actual reject reason (`rotaryYLock`, or `softLimitExceeded` for rules that could apply to other lines).
-- Does not check whether a rotary axis is actually connected; the caller is expected not to offer the action when no A axis is present.
+- Unlike `setJobX`/`setJobY`/`setJobZ`, the command is issued before the response, so a line rejected on the way out is reported as a failure rather than answered with a success the machine never acted on. The reported error follows the actual reject reason, which today can only be `softLimitExceeded`.
 
 ### 6.20 `setDryRun`
 
@@ -1847,7 +1828,7 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 ```
 
 **Behavior:**
-- Sends `G10 L20 P1 A<value>` to GRBL (persistent G54 work offset update for rotary A axis).
+- Sends `G10 L20 P1 A<value>` to GRBL (persistent G54 work offset update for the A axis, the powder reservoir).
 - Returns success immediately. The command is sent to GRBL as soon as the serial channel is idle; if a previous command is still pending acknowledgement, it is queued and delivered once GRBL responds.
 
 ## 7. GET API (type = get)
@@ -1866,7 +1847,7 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 
 **Response example:**
 ```json
-{"result":"success","machineStatus":"Idle","probeTriggered":false,"laserSensorEnabled":false,"distanceLaserSensorConnected":true,"sdCardConnected":true,"rotaryAxisConnected":false,"homedSincePowerOn":true,"doorOpen":false,"fileOpened":true,"jobRunning":false,"dryRunEnabled":false,"dryRunActive":false,"procedureBusy":false,"jobPaused":false,"jobResuming":false,"fileTransferInProgress":false,"fileDownloadInProgress":false,"openedFileName":"job.nc"}
+{"result":"success","machineStatus":"Idle","probeTriggered":false,"laserSensorEnabled":false,"distanceLaserSensorConnected":true,"sdCardConnected":true,"homedSincePowerOn":true,"doorOpen":false,"fileOpened":true,"jobRunning":false,"dryRunEnabled":false,"dryRunActive":false,"procedureBusy":false,"jobPaused":false,"jobResuming":false,"fileTransferInProgress":false,"fileDownloadInProgress":false,"openedFileName":"job.nc"}
 ```
 
 **Behavior:**
@@ -1886,7 +1867,6 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 - `laserSensorEnabled` in `status` now matches the dedicated `laserSensorEnabled` getter.
 - `distanceLaserSensorConnected` is a cached presence flag for the API. It becomes `true` after the firmware successfully initializes the laser sensor at least once, and it is kept separate from the live enable pin state. `enableLaserSensor` restarts the warm-up / init sequence manually, while `disableLaserSensor` turns the pin off and stops the init loop, but does not clear the cached presence flag once the sensor has been detected successfully.
 - `sdCardConnected` is `true` when the SD card was initialised successfully at boot. The card is only initialised once, at power-up, and never retried, so `false` means no card (or an unreadable one) was found at boot: insert a working card and power cycle. While it is `false`, `fileList` returns an empty list and every file command fails.
-- `rotaryAxisConnected` reflects the latest rotary axis detection state based on current sensor hysteresis (< 60 mA: false, > 120 mA: true). Always `false` if current sensor is not initialized.
 - `homedSincePowerOn` is `false` at boot and becomes `true` after at least one successful homing completion (`homingCompleted` with `result: success`). It is RAM-only and resets to `false` on every power cycle/reboot.
 - `doorOpen` is the live door/lid sensor pin state (`true` = open), read fresh on every `getStatus` call. It reflects the **raw, undebounced** input regardless of `housingInstalled`; the interlock only acts on it when the housing is installed (see `setHousingSettings`). So `doorOpen` alone does not tell you whether the interlock is engaged — combine it with `housingInstalled` from `getHousingSettings` (a cached value, since it only changes when the app sets it) to know whether `startJob` / `resumeJob` will be refused with `doorOpen`.
 - `dryRunEnabled` reflects the current value of the global dry-run flag (set via `setDryRun`). When true, the next `startJob` will execute in dry-run mode.

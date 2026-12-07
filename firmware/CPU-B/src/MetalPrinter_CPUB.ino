@@ -71,8 +71,7 @@ enum FileTransferFailureReason {
 
 enum OutgoingLineRejectReason {
   OUTGOING_LINE_REJECT_NONE,
-  OUTGOING_LINE_REJECT_SOFT_LIMIT,
-  OUTGOING_LINE_REJECT_ROTARY_Y_LOCK
+  OUTGOING_LINE_REJECT_SOFT_LIMIT
 };
 
 FileTransferFailureReason fileTransferFailureReason = FILE_TRANSFER_FAILURE_NONE;
@@ -89,7 +88,6 @@ char boardDeviceId[16] = {0};
 //connection status variables
 bool isClientConnected = false;
 bool isCurrentSensorInitialized = false;
-bool isRotaryAxisConnected = false;
 
 //mobileWebsocketConnection status
 
@@ -293,7 +291,6 @@ InputSource homingInputSource = INPUT_SOURCE_USB;
 InputSource resumeInputSource = INPUT_SOURCE_USB;
 bool homedSincePowerOn = false;
 InputSource probeZ0MacroInputSource = INPUT_SOURCE_USB;
-bool isRotaryYLockBypassed = false;
 
 
 // Selected corner → the two edge directions to probe (X first, then Y) and the
@@ -645,23 +642,6 @@ void setup() {
 
 }
 
-void updateRotaryAxisDetection() {
-  
-  if(!isCurrentSensorInitialized)
-    return;
-
-  float currentmA = currentSensor.getCurrent_mA();
-
-  // Hysteresis: < 60mA = not detected, > 120mA = detected
-  if(currentmA < 60.0f) {
-    isRotaryAxisConnected = false;
-  } else if(currentmA > 120.0f) {
-    isRotaryAxisConnected = true;
-  }
-  // Between 60-120mA: maintain current state (hysteresis)
-
-}
-
 ////////////MAIN LOOP////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void loop() {
@@ -687,7 +667,6 @@ void loop() {
   blinkLed();
   askGRBLStatus();
   handleJob();
-  updateRotaryAxisDetection();
 
   if (debuggingSettings.benchmarking){
 
@@ -1245,7 +1224,6 @@ void handleMacros(){
         serialManager.USBSerialPrintln(dbg);
       }
       arrayUtil.clear2DCharArray(bufferMacroLines);
-      isRotaryYLockBypassed = false;
       isMacroRunning = false;
       return;
     }
@@ -1262,7 +1240,6 @@ void handleMacros(){
         serialManager.USBSerialPrintln(dbg);
       }
       arrayUtil.clear2DCharArray(bufferMacroLines);
-      isRotaryYLockBypassed = false;
       isMacroRunning = false;
       return;
     }
@@ -1285,7 +1262,6 @@ void handleMacros(){
     // This branch lost its body in the Piccola subsystem strip (4fc25a8): its other
     // statements completed a Z0 probe, a tool-length probe and a laser edge probe,
     // all of which are gone, and the clear went with them.
-    isRotaryYLockBypassed = false;
     isMacroRunning = false; //if there are no more lines to execute we can set the macro running flag to false, so we don't enter this function anymore until a new macro is loaded in the buffer
 
     if(debuggingSettings.debuggingMacroBuffer) { serialManager.USBSerialPrintln("No more lines in macro buffer, stopping macro execution"); }
@@ -1489,23 +1465,6 @@ bool isHomingCommandLine(const char* lineBuffer) {
 
 }
 
-bool isRotaryBlockedHomingCommandLine(const char* lineBuffer) {
-
-  if (!isHomingCommandLine(lineBuffer))
-    return false;
-
-  int index = 0;
-  while (lineBuffer[index] == ' ' || lineBuffer[index] == '\t')
-    ++index;
-
-  // Skip "$H"
-  index += 2;
-
-  const char axisSpecifier = toupper(static_cast<unsigned char>(lineBuffer[index]));
-  return axisSpecifier != 'Z';
-
-}
-
 bool isWithinSoftLimitRange(float x, float y, float z) {
 
   // Disabled: see SOFT_LIMITS_ENABLED in Config.h. The bounds below are Piccola CNC's and
@@ -1533,16 +1492,6 @@ bool evaluateAndApplySoftLimitsForOutgoingLine(const char* lineBuffer) {
 
   if (lineBuffer == nullptr || lineBuffer[0] == NULL_CHAR)
     return true;
-
-  if (isRotaryAxisConnected && !isRotaryYLockBypassed && isRotaryBlockedHomingCommandLine(lineBuffer)) {
-    if (debuggingSettings.debuggingJob || debuggingSettings.debuggingJson) {
-      serialManager.USBSerialPrint(FROM_CPUB);
-      serialManager.USBSerialPrint("Rotary Y-lock blocked homing command: ");
-      serialManager.USBSerialPrintln(lineBuffer);
-    }
-    outgoingLineRejectReason = OUTGOING_LINE_REJECT_ROTARY_Y_LOCK;
-    return false;
-  }
 
   bool sawAnyG = false;
   bool sawG0 = false;
@@ -1621,16 +1570,6 @@ bool evaluateAndApplySoftLimitsForOutgoingLine(const char* lineBuffer) {
     isArcMotion = true;
   }
 
-  if (isRotaryAxisConnected && !isRotaryYLockBypassed && isArcMotion) {
-    if (debuggingSettings.debuggingJob || debuggingSettings.debuggingJson) {
-      serialManager.USBSerialPrint(FROM_CPUB);
-      serialManager.USBSerialPrint("Rotary Y-lock blocked arc command: ");
-      serialManager.USBSerialPrintln(lineBuffer);
-    }
-    outgoingLineRejectReason = OUTGOING_LINE_REJECT_ROTARY_Y_LOCK;
-    return false;
-  }
-
   if (isLinearMotion) {
     const float unitFactor = metricUnits ? 1.0f : 25.4f;
     const float baseMachineX = currentMachinePositionX;
@@ -1655,19 +1594,6 @@ bool evaluateAndApplySoftLimitsForOutgoingLine(const char* lineBuffer) {
         targetY = convertedY;
       else
         targetY = absoluteMode ? (convertedY + wcoY) : (baseMachineY + convertedY);
-    }
-
-    if (isRotaryAxisConnected && !isRotaryYLockBypassed && hasY) {
-      const float yDelta = targetY - baseMachineY;
-      if (yDelta > 0.0001f || yDelta < -0.0001f) {
-        if (debuggingSettings.debuggingJob || debuggingSettings.debuggingJson) {
-          serialManager.USBSerialPrint(FROM_CPUB);
-          serialManager.USBSerialPrint("Rotary Y-lock blocked command: ");
-          serialManager.USBSerialPrintln(lineBuffer);
-        }
-        outgoingLineRejectReason = OUTGOING_LINE_REJECT_ROTARY_Y_LOCK;
-        return false;
-      }
     }
 
     if (hasZ) {
@@ -1715,9 +1641,9 @@ bool evaluateAndApplySoftLimitsForOutgoingLine(const char* lineBuffer) {
 
 const char* getOutgoingLineRejectErrorJsonValue() {
 
-  if (outgoingLineRejectReason == OUTGOING_LINE_REJECT_ROTARY_Y_LOCK)
-    return JSON_VALUE_ERROR_ROTARY_Y_LOCK_STR;
-
+  // Only one rule can refuse an outgoing line now. It stays a function, and
+  // outgoingLineRejectReason stays an enum, because the caller reports whatever
+  // the next rule turns out to be without having to find this again.
   return JSON_VALUE_ERROR_SOFT_LIMIT_EXCEEDED_STR;
 
 }
@@ -1777,7 +1703,6 @@ void stopJobWithReset() {
   resumeCompletionPending = false;
   isPauseFeedDropActive = false;
   isMacroRunning = false;
-  isRotaryYLockBypassed = false;
   waitForOk = 0;
   jobStartMs = 0;
   jobLineIndex = 0;
@@ -3890,7 +3815,6 @@ void handleJsonCommand(){
     if(jsonSettings.enableJsonResponse){
 
       isMacroRunning = true;
-      isRotaryYLockBypassed = true;
 
       arrayUtil.clear2DCharArray(bufferMacroLines);
       arrayUtil.copyMacro(bufferMacroLines, MOVE_TO_ROTARY_POSITION);
@@ -3929,22 +3853,6 @@ void handleJsonCommand(){
           clearResponseJsonBuffer();
           responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_FAILURE_STR;
           responseJsonBuffer[JSON_KEY_ERROR_STR] = JSON_VALUE_ERROR_MACRO_ALREADY_RUNNING_STR;
-          serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
-          sendJsonResponse();
-
-        }
-
-        break;
-
-      }
-
-      if(isRotaryAxisConnected){
-
-        if(jsonSettings.enableJsonResponse){
-
-          clearResponseJsonBuffer();
-          responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_FAILURE_STR;
-          responseJsonBuffer[JSON_KEY_ERROR_STR] = JSON_VALUE_ERROR_ROTARY_Y_LOCK_STR;
           serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
           sendJsonResponse();
 
@@ -4066,7 +3974,6 @@ void handleJsonCommand(){
       if(jsonSettings.enableJsonResponse){
 
         isMacroRunning = true;
-        isRotaryYLockBypassed = true;
 
         arrayUtil.clear2DCharArray(bufferMacroLines);
         arrayUtil.copyMacro(bufferMacroLines, INSTALL_ROTARY);
@@ -4988,16 +4895,6 @@ void handleJsonCommand(){
       sendJsonResponse();
     }
 
-  }else if(isRotaryAxisConnected){
-
-    if(jsonSettings.enableJsonResponse){
-      clearResponseJsonBuffer();
-      responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_FAILURE_STR;
-      responseJsonBuffer[JSON_KEY_ERROR_STR] = JSON_VALUE_ERROR_ROTARY_Y_LOCK_STR;
-      serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
-      sendJsonResponse();
-    }
-
   }else{
 
     if(jsonSettings.enableJsonResponse){
@@ -5027,16 +4924,6 @@ void handleJsonCommand(){
       sendJsonResponse();
     }
 
-  }else if(isRotaryAxisConnected){
-
-    if(jsonSettings.enableJsonResponse){
-      clearResponseJsonBuffer();
-      responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_FAILURE_STR;
-      responseJsonBuffer[JSON_KEY_ERROR_STR] = JSON_VALUE_ERROR_ROTARY_Y_LOCK_STR;
-      serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
-      sendJsonResponse();
-    }
-
   }else{
 
     if(jsonSettings.enableJsonResponse){
@@ -5062,16 +4949,6 @@ void handleJsonCommand(){
       clearResponseJsonBuffer();
       responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_FAILURE_STR;
       responseJsonBuffer[JSON_KEY_ERROR_STR] = JSON_VALUE_ERROR_JOB_RUNNING_STR;
-      serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
-      sendJsonResponse();
-    }
-
-  }else if(isRotaryAxisConnected){
-
-    if(jsonSettings.enableJsonResponse){
-      clearResponseJsonBuffer();
-      responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_FAILURE_STR;
-      responseJsonBuffer[JSON_KEY_ERROR_STR] = JSON_VALUE_ERROR_ROTARY_Y_LOCK_STR;
       serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
       sendJsonResponse();
     }
@@ -5692,17 +5569,6 @@ void handleJsonCommand(){
       sendJsonResponse();
     }
 
-  }else if(isRotaryAxisConnected && !isRotaryYLockBypassed && !receivedJsonBuffer[JSON_KEY_MOVE_Y_STR].isNull()){
-
-    // A Y jog is not allowed while the rotary axis is engaged, mirroring the move commands.
-    if(jsonSettings.enableJsonResponse){
-      clearResponseJsonBuffer();
-      responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_FAILURE_STR;
-      responseJsonBuffer[JSON_KEY_ERROR_STR] = JSON_VALUE_ERROR_ROTARY_Y_LOCK_STR;
-      serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
-      sendJsonResponse();
-    }
-
   }else if(isJogging){
 
     // A jog is already in motion for this press-and-hold. The app keeps streaming the same
@@ -6296,7 +6162,7 @@ void handleJsonSet(){
     // Unlike SET_JOB_X/Y/Z, the command is issued before the response so a rejected line is
     // reported as a failure instead of a success the machine never acted on. A itself is not
     // soft-limit checked (the outgoing-line checker only parses X/Y/Z), so in practice this
-    // only guards against the rotary Y-lock and any future outgoing-line rule.
+    // guards against whatever outgoing-line rule is added next; there is none today.
     {
       char setJobCmd[MACRO_LINE_BUFFER_CHARS];
       snprintf(setJobCmd, sizeof(setJobCmd), "%s%.4f", GRBL_SET_JOB_A, tempJobA);
@@ -6383,7 +6249,7 @@ void handleJsonSet(){
     // Unlike SET_JOB_X/Y/Z, the command is issued before the response so a rejected line is
     // reported as a failure instead of a success the machine never acted on. A itself is not
     // soft-limit checked (the outgoing-line checker only parses X/Y/Z), so in practice this
-    // only guards against the rotary Y-lock and any future outgoing-line rule.
+    // guards against whatever outgoing-line rule is added next; there is none today.
     {
       char setJobCmd[MACRO_LINE_BUFFER_CHARS];
       snprintf(setJobCmd, sizeof(setJobCmd), "%s%.4f", GRBL_SET_JOB_B, tempJobB);
@@ -6798,7 +6664,6 @@ void handleJsonGet(){
     responseJsonBuffer[JSON_KEY_LASER_SENSOR_ENABLED_STR] = digitalRead(LASER_SENSOR_ENABLE_PIN) == HIGH;
     // SD card initialised at boot (it is not retried later, so false means "power cycle with a card in").
     responseJsonBuffer[JSON_KEY_SD_CARD_CONNECTED_STR] = sdCardManager.connected;
-    responseJsonBuffer[JSON_KEY_ROTARY_AXIS_CONNECTED_STR] = isRotaryAxisConnected;
     responseJsonBuffer[JSON_KEY_HOMED_SINCE_POWER_ON_STR] = homedSincePowerOn;
 
     bool isFileOpened = openedReadFileName[0] != NULL_CHAR;
