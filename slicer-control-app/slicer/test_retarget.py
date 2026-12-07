@@ -120,7 +120,7 @@ def test_recoat_routine_survives_intact():
     recoat = [ls for m, ls in blocks(routed) if m == "M610"][1]
 
     for needed in ("G92 A0", "G92 Z0", "G1 A-0.3 F50", "G1 Z0.075 F50",
-                   "G53 B-405.0", "G53 B-54.5", "G53 X-238.5 Y-158.0"):
+                   "G53 B-405.0", "G53 B-4.5", "G53 X-238.5 Y-158.0"):
         assert needed in recoat, f"recoat lost {needed!r}"
 
     # The piston origin must be reset before the one-layer step, or the step
@@ -128,13 +128,14 @@ def test_recoat_routine_survives_intact():
     assert recoat.index("G92 Z0") < recoat.index("G1 Z0.075 F50")
 
     # The recoater throw must be preceded by its own feedrate, or it runs at
-    # the powder reservoir's F50 -- sixty times too slow.
-    assert "G1 F3000" in recoat
-    assert recoat.index("G1 F3000") < recoat.index("G53 B-405.0")
+    # the powder reservoir's F50 -- thirty times too slow. F1500 is the feed in
+    # the machine's own proven routine.
+    assert "G1 F1500" in recoat
+    assert recoat.index("G1 F1500") < recoat.index("G53 B-405.0")
 
-    # Parking feed before the parking move.
-    assert "G1 F10000" in recoat
-    assert recoat.index("G1 F10000") < recoat.index("G53 X-395.5 Y-4.5")
+    # Parking feed before the parking move, likewise F5000 from that routine.
+    assert "G1 F5000" in recoat
+    assert recoat.index("G1 F5000") < recoat.index("G53 X-395.5 Y-4.5")
 
 
 @check

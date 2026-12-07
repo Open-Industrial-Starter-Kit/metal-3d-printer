@@ -335,7 +335,7 @@ MACHINE_DEFAULTS = {
     'bed_offset_y': -158,
     'bed_width': 96,
     'no_routine_first_layers': 0,
-    'parking_feed': 10000,
+    'parking_feed': 5000,
     'parking_x': -395.5,
     'parking_y': -4.5,
     'powder_feed': -0.3,
@@ -345,8 +345,8 @@ MACHINE_DEFAULTS = {
     # 350.5 mm stroke, 86 s a layer, 6.3 hours over a 263-layer cube. grbl
     # takes the LOWER of the commanded feed and the axis max rate, so this
     # value and $114 have to be raised together; either alone does nothing.
-    'recoater_feed': 6000,
-    'recoater_home': -54.5,
+    'recoater_feed': 1500,
+    'recoater_home': -4.5,
     'recoater_out': -405,
     'recoater_return_bed_drop_distance': 0.2,
     'recoater_return_bed_drop_enabled': False,

@@ -778,7 +778,8 @@ class SlicerPanel(QWidget):
         split.setChildrenCollapsible(False)
         split.addWidget(self._build_model_side())
         self._form = SettingsForm(
-            fixed={"stage_moves_xy": getattr(post, "stage_moves_xy", True)})
+            fixed={"stage_moves_xy": getattr(post, "stage_moves_xy", True)},
+            route_defaults=getattr(post, "default_overrides", None))
         # The header reports the layer count, which is a function of a setting.
         # Left unconnected it kept saying "120 layers at 0.05 mm" after the
         # layer height had been changed to 0.2 -- a number that was true once.

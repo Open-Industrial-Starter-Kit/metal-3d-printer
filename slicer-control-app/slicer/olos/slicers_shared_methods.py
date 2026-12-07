@@ -19,6 +19,26 @@ from .shim import WebsocketJsonData
 # These can be overridden by slicing_data if the frontend sends them.
 # ============================================================================
 
+#
+# The routine values below are this machine's, measured against the hand-written
+# routine that has actually been run on it (ROUTINE.txt, 2026-12-07):
+#
+#   G92 A0 / G92 Z0            reset reserve and build piston
+#   G1 F5000                   parking feed
+#   G53 X-395.5 Y-4.5          safe parking position for X to actuate the recoater
+#   G1 A-0.3 F50               reservoir
+#   G1 Z0.05 F50               build piston, POSITIVE, one layer height
+#   G1 F1500                   recoater feed
+#   G53 B-405                  throw
+#   G53 B-4.5                  back to near home
+#
+# That file settles the direction question this module used to carry: +Z after
+# "G92 Z0" is what lowers the platform on THIS machine, the same convention OLOS
+# uses, so nothing here is inverted. Three values were upstream's rather than
+# this machine's and are corrected to the proven file: the parking feed was
+# 10000, the recoater feed 3000 (and 6000 in params/schema), and the recoater
+# home -54.5, which parked the blade 50 mm out from where the real routine
+# rests it.
 DEFAULT_BED_OFFSET_X = -238.5
 DEFAULT_BED_OFFSET_Y = -158
 DEFAULT_PARKING_X = -395.5
@@ -26,9 +46,9 @@ DEFAULT_PARKING_Y = -4.5
 DEFAULT_POWDER_FEED = -0.3
 DEFAULT_POWDER_FEED_RATE = 50
 DEFAULT_RECOATER_OUT = -405
-DEFAULT_RECOATER_HOME = -54.5
-DEFAULT_RECOATER_FEED = 3000
-DEFAULT_PARKING_FEED = 10000
+DEFAULT_RECOATER_HOME = -4.5
+DEFAULT_RECOATER_FEED = 1500
+DEFAULT_PARKING_FEED = 5000
 DEFAULT_RECOATER_RETURN_BED_DROP = 0.2
 DEFAULT_RECOATER_RETURN_BED_FEED = 50
 DEFAULT_RECOATER_RETURN_BACKLASH_OVERSHOOT = 0.03
@@ -151,6 +171,8 @@ def generate_init_block(slicing_data):
     bed_x = float(slicing_data.get('bed_offset_x', DEFAULT_BED_OFFSET_X))
     bed_y = float(slicing_data.get('bed_offset_y', DEFAULT_BED_OFFSET_Y))
     parking_feed = int(slicing_data.get('parking_feed', DEFAULT_PARKING_FEED))
+    parking_x = float(slicing_data.get('parking_x', DEFAULT_PARKING_X))
+    parking_y = float(slicing_data.get('parking_y', DEFAULT_PARKING_Y))
     work_origin_x = float(slicing_data.get('work_origin_x', 0))
     work_origin_y = float(slicing_data.get('work_origin_y', 0))
 
@@ -159,12 +181,31 @@ def generate_init_block(slicing_data):
     # files do not send them.  Adding them caused the job to stall on firmware
     # that does not respond 'ok' to modal-state commands it already owns.
     if slicing_data.get("visicut_style", False):
-        # Same split as the routine: the galvo route never commands X or Y, so
-        # it gets no bed reference either. Its work origin would be set and
-        # then never used, and the move to reach it is the long one this
-        # route exists to avoid.
+        # The galvo route gets no bed reference -- its work origin would be set
+        # and then never used, because scan coordinates are mapped into the
+        # field directly.
+        #
+        # It does still park the gantry, ONCE, here. The machine's own proven
+        # routine parks X/Y with the comment "safe parking position for X to
+        # actuate the recoater", so the gantry being clear of the blade is a
+        # condition of recoating at all, not a gantry-route detail. What this
+        # route avoids is doing it 263 times: the mirrors scan a fixed field
+        # and the gantry does not move again after this line, so one park at
+        # the top of the program holds for every layer.
+        #
+        # Before this the galvo route emitted no park at all and the gantry sat
+        # wherever it was left, possibly in the blade's path -- while a stray
+        # "G1 X0 Y0" per layer (suppressed below) sent it to an undefined work
+        # origin instead.
         if not slicing_data.get("stage_moves_xy", True):
-            return ""
+            return (
+                ";speed for the X and Y parking\n"
+                f"G1 F{parking_feed}\n"
+                ";safe parking position for X to actuate the recoater.\n"
+                ";Once for the whole job: the gantry holds still while the\n"
+                ";mirrors scan, so it never has to come back.\n"
+                f"G53 X{parking_x:g} Y{parking_y:g}\n\n"
+            )
         return (
             f"G1 F{parking_feed}\n"
             f"G53 X{bed_x} Y{bed_y}\n"
@@ -771,7 +812,15 @@ def generate_gcode_for_layer(image_to_gcode_helper, img_infill, svg_contour,
             + "; contour" + constants.NEW_LINE
             + clean_contour_gcode + constants.NEW_LINE
             + "M5" + constants.NEW_LINE
-            + f"G1{work_origin}F{parking_feed}" + constants.NEW_LINE
+            # The gantry park that closes every layer. On the galvo route the
+            # gantry was parked once by the init block and must not move again:
+            # this line commands the WORK origin, and that route sets no work
+            # origin at all, so it would travel to wherever G54 zero happens to
+            # be -- once per layer, for nothing. The gantry route keeps it,
+            # because there the optics ride the gantry to every scan path and
+            # have to come back before the blade sweeps.
+            + (f"G1{work_origin}F{parking_feed}" + constants.NEW_LINE
+               if slicing_data.get("stage_moves_xy", True) else "")
             + constants.NEW_LINE
         )
         return block

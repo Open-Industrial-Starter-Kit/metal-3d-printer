@@ -90,14 +90,23 @@ def _spin_decimals(field):
     return max(0, min(4, len(text.split(".")[1]))) if "." in text else 0
 
 
-def form_defaults():
-    """What the form opens at: the schema's defaults with this module's
-    overrides applied. Differs from ``schema.defaults()`` in exactly the keys
-    listed in :data:`_OVERRIDES` that carry a ``default``."""
+def form_defaults(route_defaults=None):
+    """What the form opens at: the schema's defaults, this module's overrides,
+    then the route's own.
+
+    Without ``route_defaults`` this differs from ``schema.defaults()`` in
+    exactly the keys listed in :data:`_OVERRIDES` that carry a ``default``.
+
+    The route layer is last because it is the most specific: the schema states
+    what OLOS does, ``_OVERRIDES`` what a control can physically express, and
+    the route what this machine's hardware is. ``Post.default_overrides`` is
+    where a route declares it; see ``slicer/post.py``.
+    """
     values = schema.defaults()
     for key, over in _OVERRIDES.items():
         if "default" in over:
             values[key] = over["default"]
+    values.update(route_defaults or {})
     return values
 
 
@@ -140,12 +149,17 @@ class _GroupHeader(QPushButton):
 class _Group(QWidget):
     """One collapsible section, whose contents appear on first expand."""
 
-    def __init__(self, title, note, fields, on_change):
+    def __init__(self, title, note, fields, on_change, initial=None):
         super().__init__()
         self._fields = fields
         self._on_change = on_change
         self._built = False
         self._controls = {}
+        # What this group's controls open at, where the route disagrees with
+        # the schema. Resolved per control rather than applied afterwards,
+        # because apply() builds a group to reach it and that would expand
+        # every section holding a route default at startup.
+        self._initial = dict(initial or {})
 
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
@@ -201,9 +215,16 @@ class _Group(QWidget):
             row += 1
         self._grid.setColumnStretch(0, 1)
 
+    def _opens_at(self, f):
+        """What one control opens at: the route's value if it has one, then
+        this module's override, then the schema's default."""
+        if f.key in self._initial:
+            return self._initial[f.key]
+        return _OVERRIDES.get(f.key, {}).get("default", f.default)
+
     def _control_for(self, f):
         if f.kind == "bool":
-            w = toggle_switch(bool(f.default))
+            w = toggle_switch(bool(self._opens_at(f)))
             w.toggled.connect(lambda *_: self._on_change())
             self._controls[f.key] = (w, lambda: w.isChecked(),
                                      lambda v: w.setChecked(bool(v)))
@@ -213,7 +234,7 @@ class _Group(QWidget):
             w = QComboBox()
             for value, label in f.choices:
                 w.addItem(str(label), value)
-            w.setCurrentIndex(max(0, w.findData(f.default)))
+            w.setCurrentIndex(max(0, w.findData(self._opens_at(f))))
             autoscale(w, self._style_box)
             w.currentIndexChanged.connect(lambda *_: self._on_change())
             self._controls[f.key] = (w, lambda: w.currentData(),
@@ -265,7 +286,7 @@ class _Group(QWidget):
             w.setMinimum(0 if integral else 0.0)
             w.setValue(w.minimum())
         else:
-            w.setValue(schema.to_display(f, over.get("default", f.default)))
+            w.setValue(schema.to_display(f, self._opens_at(f)))
 
         autoscale(w, self._style_box)
         w.valueChanged.connect(lambda *_: self._on_change())
@@ -296,7 +317,7 @@ class _Group(QWidget):
         h.setContentsMargins(0, 0, 0, 0)
         autoscale(host, lambda x: x.layout().setSpacing(px(4)))
         boxes = []
-        for initial in (f.default or (0, 0)):
+        for initial in (self._opens_at(f) or (0, 0)):
             b = QDoubleSpinBox()
             b.setLocale(_C_LOCALE)
             b.setDecimals(3)
@@ -390,7 +411,7 @@ class SettingsForm(QScrollArea):
     #: How many settings are currently on screen, for the header.
     visible_count_changed = Signal(int)
 
-    def __init__(self, expanded=(), fixed=None):
+    def __init__(self, expanded=(), fixed=None, route_defaults=None):
         """``expanded`` names sections to open at startup. Empty by default:
         every section starts collapsed, so the page opens as a list of headings
         with their counts rather than a wall of controls. A search still reaches
@@ -402,9 +423,16 @@ class SettingsForm(QScrollArea):
         predicates by the same path everything else does -- which is what lets
         a setting be hidden *because of the route* without a second mechanism
         for it. Nothing renders them, and no control can contradict them.
+
+        ``route_defaults`` is the opposite: values the route only *starts* the
+        operator at, which every control then shows and can change. The galvo
+        route needs it because its scan speeds have nothing to do with the
+        gantry's -- mirrors mark in the hundreds of mm/s where the gantry marks
+        in the tens -- and OLOS's inherited defaults are the gantry's.
         """
         super().__init__()
         self._fixed = dict(fixed or {})
+        self._route_defaults = dict(route_defaults or {})
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -419,7 +447,8 @@ class SettingsForm(QScrollArea):
 
         self._groups = {}
         for name, note, fields in schema.groups_with_fields():
-            g = _Group(name, note, fields, self._on_edit)
+            g = _Group(name, note, fields, self._on_edit,
+                       initial=self._route_defaults)
             self._groups[name] = g
             v.addWidget(g)
         v.addStretch(1)
@@ -481,7 +510,7 @@ class SettingsForm(QScrollArea):
         been handed OLOS's inherited 1 mm layer height instead of the 0.05 mm
         the form reports, for any part sliced without opening Layer Settings.
         """
-        out = form_defaults()
+        out = form_defaults(self._route_defaults)
         for g in self._groups.values():
             out.update(g.values())
         out.update(self._fixed)
@@ -499,5 +528,9 @@ class SettingsForm(QScrollArea):
         is outside the range the control allows and so arrives clamped to
         0.2 mm -- making Reset land somewhere the form never started. See
         ``_OVERRIDES``.
+
+        Reset means "back to how THIS route opened", so the route's own
+        defaults are included -- otherwise Reset on the galvo panel would hand
+        it the gantry's marking speeds.
         """
-        self.apply(form_defaults())
+        self.apply(form_defaults(self._route_defaults))

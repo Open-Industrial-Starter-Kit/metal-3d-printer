@@ -101,28 +101,51 @@ Two lines needed care, and both would have failed silently rather than loudly:
 `stage_moves_xy`, which the route sets (`Post.stage_moves_xy`; `GalvoPost`
 declares `False`). It is a runtime key, not a control — which routine to emit
 follows from the route, so there is nothing for an operator to pick, and the
-four gantry-only settings (`parking_x`, `parking_y`, `bed_offset_x`,
-`bed_offset_y`, `parking_feed`) hide themselves on the galvo route through the
-same value.
+two gantry-only settings (`bed_offset_x`, `bed_offset_y`) hide themselves on
+the galvo route through the same value.
+
+**The routine is this machine's, not upstream's.** It is checked line for line
+against the hand-written routine that has actually been run here
+(`ROUTINE.txt`, 2026-12-07), and the header of
+`olos/slicers_shared_methods.py` quotes that file in full. Directions and three
+of the four positions matched already; three *speeds and one position* were
+upstream's and are corrected to it — parking feed 10000 → **5000**, recoater
+feed 6000 → **1500**, recoater home −54.5 → **−4.5**, which is 50 mm closer to
+home than the blade was being parked.
 
 | | gantry | galvo |
 | --- | --- | --- |
-| lines | 13 | 7 |
-| parks `X`/`Y` clear of the blade | yes | — |
+| parks `X`/`Y` clear of the blade | every layer | **once, in the init block** |
 | returns to the bed reference, `G92 X0 Y0` | yes | — |
-| init block | bed reference + `G92` | *empty* |
+| init block | bed reference + `G92` | the park, and nothing else |
 | reservoir `A`, piston `Z`, blade `B` | yes | yes |
 
 The gantry route carries the optics on the gantry, so it has to be somewhere
 definite before and after each sweep. The galvo route scans with mirrors over a
-fixed field: the gantry contributes nothing to a layer, and moving it is
-530 mm per layer — 140 m over a 263-layer cube — spent entirely in the gap
-between the blade stopping and the mirrors starting.
+fixed field, so the gantry is not in the layer at all — but it still has to be
+*out of the blade's way*, which is what the real routine's comment says the
+parking position is for ("safe parking position for X to actuate the
+recoater"). Since it never moves again, it goes there once at the top of the
+program instead of 263 times: the 530 mm per layer this route saves is the
+return trip, not the park.
 
-A side effect worth knowing: with no `X` or `Y` in a galvo program, grblHAL's
-inherited Piccola travel limits on those axes (`$130`/`$131` = 150/150) can no
-longer refuse it. `$134` = 200 against a B stroke of 350.5 mm still can, once
-homing is configured and `$20=1` starts being enforced.
+That split was wrong in both directions until 2026-12-07, and each half was
+invisible on its own:
+
+- The galvo init block was **empty**, so nothing parked the gantry and it
+  recoated from wherever it was last left — possibly in the blade's path.
+- Every layer still ended with `G1 X0 Y0 F<parking_feed>`, which comes from
+  `generate_gcode_for_layer` rather than from the routine and so survived the
+  `stage_moves_xy` split. It commands the **work** origin, and this route sets
+  no work origin, so the gantry travelled to wherever `G54` zero happened to
+  be, once per layer, for nothing. `test_slice.py` now checks for both.
+
+A side effect worth knowing: a galvo program's only `X`/`Y` is one `G53` park,
+so grblHAL's inherited Piccola travel limits on those axes (`$130`/`$131` =
+150/150) have almost nothing to refuse — though −395.5 is outside them, so that
+one line will need the real travel values once homing is configured and `$20=1`
+starts being enforced. `$134` = 200 against a B stroke of 350.5 mm is in the
+same position.
 
 **Coordinates are offset, never scaled.** OLOS scan paths run in bed
 coordinates on a 96 mm circular bed. The galvo field here is 250 × 250 mm
@@ -334,28 +357,49 @@ is removed in a `finally`. The digest is `hashlib`, not `hash()` — Python
 randomises string hashing per process, so `hash()` would give a crashed run's
 leftover a new name on every retry and quietly pile up a directory of them.
 
-## Two things stop a sliced program running today
+## What stops a sliced program running today
 
-Both are reported by `post.py` before anything is exported, and neither is
-fixed here, because both are decisions about the machine rather than about the
-slicer.
+**Nothing refuses one any more, on either side.** This section used to list two
+blockers; both are closed, and what replaces them is one thing the operator
+does by hand and one set of numbers nobody has measured.
 
-**CPU-B's soft limits are still Piccola's.** `Config.h` carries X 0…143,
-Y −145…0, Z −70…0, and OLOS's second instruction is `G53 X-238.5 Y-158.0`, its
-bed reference. `evaluateAndApplySoftLimitsForOutgoingLine` checks `G53` moves
-explicitly, so it rejects that line — and on the job path a rejection calls
-`stopJobWithReset()` and returns **without sending the app any error**. The
-machine would stop at line two of the program and nothing would say why. The
-interactive move commands do answer `softLimitExceeded`; the job path does not.
+*Closed — CPU-B's soft limits.* They were Piccola's — X 0…143, Y −145…0,
+Z −70…0 — and OLOS's bed reference, `G53 X-238.5 Y-158.0`, is outside them, so
+`evaluateAndApplySoftLimitsForOutgoingLine` rejected it; on the job path a
+rejection calls `stopJobWithReset()` and returns **without sending the app any
+error**, so the machine stopped at line two and said nothing. `Config.h` now
+carries `SOFT_LIMITS_ENABLED false`, which gates `isWithinSoftLimitRange()`,
+the jog-to-limit and the upload bounds check, and `post.SOFT_LIMITS_ENFORCED`
+follows it. Checked at every call site: nothing on either side can refuse an
+upload or a job line today. Both sides keep the machinery for when this
+machine's envelope is measured; the hard limit switches are the backstop.
 
-**The build piston's direction is unsettled.** OLOS steps `G1 Z<layer_height>`
-after `G92 Z0`, climbing one layer height per layer — +5 mm over a hundred
-0.05 mm layers. In LPBF the platform descends as the part grows, so on OLOS's
-machine +Z is down. CPU-B's envelope runs Z −70…0, which says zero is the top
-and down is negative. Both cannot be true, and if the envelope is right then
-OLOS's step drives the piston up into the recoater blade. Nothing is inverted
-here: that is a convention to settle on the machine, and guessing it is how a
-recoater gets destroyed.
+*Closed — the build piston's direction.* OLOS steps `G1 Z<layer_height>` after
+`G92 Z0`, climbing one layer height per layer, and the inherited envelope said
+zero was the top with down negative — which would have driven the piston up
+into the blade. The machine's own routine answers it: `G1 Z0.05 F50` after
+`G92 Z0`, **positive**, and it has been run. OLOS's convention is this
+machine's; the envelope's sign was Piccola's. Nothing is inverted, and
+`post.py` now reports the total piston travel as a fact rather than a question.
+
+**The laser is armed by hand, deliberately.** A sliced program contains no
+arming step and will not be given one. `M3` inside an `M611` block reaches
+CPU-C's interpreter, which drives the gate (`Laser_MOD+`) and the analog
+setpoint (`Laser_PWM`) — but **not** `Laser_EN`, which is driven in exactly one
+place in CPU-C, inside `laserTest`. So a job traces its whole geometry with
+emission enable deasserted. Powering the head and arming it stay operator
+actions on a Class 4 200 W source, for both lasers; the program's job is the
+geometry.
+
+**The exposure numbers are a starting point, not a parameter set.**
+`GalvoPost.default_overrides` opens the galvo panel at 400–800 mm/s and
+60–75 % power, from the published 316L window for a ~200 W fiber source.
+Nothing there is calibrated on this machine, and the field map it scans over is
+still nominal (see *Not done yet*). They exist so the panel does not open
+holding OLOS's gantry speeds — measured before they did, a real slice came out
+carrying nothing but `F2000` and `F3000`, which CPU-C would have obeyed
+literally at 33–50 mm/s: around nine times the linear energy an LPBF parameter
+set runs at, into a melt pool dwelling nine times longer.
 
 ## The interface
 
@@ -371,12 +415,28 @@ they are given. They keep **separate settings and separate profiles**: the galvo
 marks a fixed field with no gantry inertia and the gantry drags the optical head
 along every path, so their exposure and speed have no reason to agree.
 
-One inherited default is overridden in the form, and only one. OLOS's layer
-height input declares `step="0.1"`, which gives one decimal place — so the
-control could not express an LPBF layer at all: 0.05 became 0.1, and 0.075, the
-step in this machine's proven job files, became 0.1 as well. The form overrides
-the step and range and opens at `params.LAYER_HEIGHT_MM_TYPICAL`. `params.py`
-keeps OLOS's 1 mm, so the engine still reproduces OLOS exactly when asked to.
+**They also open at different numbers.** A panel's opening values are the
+schema's defaults, then the form's control overrides, then the route's own —
+`Post.default_overrides`, passed to `SettingsForm(route_defaults=…)`. The
+gantry route declares none, because it is OLOS unchanged and comparable with
+OLOS's output. `GalvoPost` declares eighteen: every speed that becomes an `F`
+word on a scan path, and the powers beside them. Without that layer the galvo
+panel inherited gantry feeds, which is not a slow setting but the wrong
+process — see *What stops a sliced program running today*.
+
+Route defaults are resolved **per control**, in `_Group._opens_at`, rather than
+applied to the form afterwards. `apply()` builds a group in order to reach it,
+so applying them would expand every section holding one at startup and undo
+the lazy build the whole form is arranged around. `reset()` includes them, or
+Reset on the galvo panel would hand it the gantry's speeds.
+
+One inherited default is overridden in the form itself, for a different reason,
+and only one. OLOS's layer height input declares `step="0.1"`, which gives one
+decimal place — so the control could not express an LPBF layer at all: 0.05
+became 0.1, and 0.075, the step in this machine's proven job files, became 0.1
+as well. The form overrides the step and range and opens at
+`params.LAYER_HEIGHT_MM_TYPICAL`. `params.py` keeps OLOS's 1 mm, so the engine
+still reproduces OLOS exactly when asked to.
 
 ## Why the form shows 68 settings and not 220
 

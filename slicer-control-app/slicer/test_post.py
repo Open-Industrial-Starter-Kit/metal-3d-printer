@@ -143,18 +143,21 @@ def test_a_roomy_envelope_passes():
 
 
 @check
-def test_the_piston_direction_is_still_said_but_does_not_block():
-    """The +Z step is the thing most likely to break hardware, so it survives
-    the limits being switched off -- as information, not as a refusal. Stating
-    it as a failure would be wrong now: nothing enforces a Z convention, so
-    there is no envelope for it to contradict."""
-    notes, _ = post.check_envelope(two_layer())
-    piston = [n for n in notes if "piston" in n.text]
-    assert piston, "the +Z piston step was not reported"
-    assert piston[0].severity == "info", piston[0]
-    # It must not fire where an explicit envelope allows positive Z.
-    notes, _ = post.check_envelope(two_layer(), ROOMY)
-    assert not [n for n in notes if "piston" in n.text]
+def test_the_piston_direction_is_reported_and_never_blocks():
+    """The +Z step is reported on every program, as information.
+
+    It used to be a question -- whether +Z lowers this platform or raises it
+    into the blade -- and the note changed severity with the envelope because
+    of that. The machine's own proven routine settled it (G1 Z0.05 after
+    G92 Z0, positive, and it has been run), so the note now states the total
+    piston travel and the fact that the direction is right. That is true
+    whatever envelope is passed, so it reads the same both ways and refuses
+    nothing."""
+    for envelope in (None, ROOMY):
+        notes, _ = post.check_envelope(two_layer(), envelope)
+        piston = [n for n in notes if "piston" in n.text]
+        assert piston, f"the +Z piston step was not reported (envelope={envelope})"
+        assert piston[0].severity == "info", piston[0]
 
 
 @check

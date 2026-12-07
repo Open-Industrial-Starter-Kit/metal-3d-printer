@@ -35,6 +35,7 @@ from slicer import params
 from slicer.job import slice_model, measure_model, read_stl, ModelError
 from slicer.olos.binary import prusa_slicer_available
 from slicer.retarget import retarget, summarise, DEFAULT_FIELD_MM
+from slicer.post import GalvoPost
 
 BOX_MM = (20.0, 20.0, 5.0)
 LAYER_MM = 0.5
@@ -278,6 +279,62 @@ def test_recoat_routine_is_emitted_between_layers():
                        f"G53 B{params.MACHINE_DEFAULTS['recoater_out']:.1f}",
                        f"G53 B{params.MACHINE_DEFAULTS['recoater_home']:.1f}"):
             assert needed in text, f"recoat routine is missing {needed!r}"
+
+
+@needs_prusa
+def test_the_galvo_route_parks_the_gantry_once_and_never_again():
+    """The gantry has to be clear of the recoater blade -- the machine's own
+    routine parks X/Y "to actuate the recoater" -- but on the galvo route it
+    only has to get there once.
+
+    Two things went wrong before this, in opposite directions. The galvo init
+    block was empty, so nothing parked the gantry at all and it sat wherever it
+    was left, possibly in the blade's path. Meanwhile every layer still ended
+    with "G1 X0 Y0 F<parking_feed>" from generate_gcode_for_layer -- a move to
+    the WORK origin, on a route that sets no work origin, so the gantry
+    travelled to wherever G54 zero happened to be, once per layer, for
+    nothing."""
+    import re
+    with tempfile.TemporaryDirectory() as d:
+        stl = write_box_stl(os.path.join(d, "box.stl"))
+        nc = os.path.join(d, "box.nc")
+        post = GalvoPost()
+        slice_model(stl, nc, overrides={"layer_height": LAYER_MM,
+                                        "layer_speed": 1000,
+                                        "stage_moves_xy": post.stage_moves_xy})
+        routed = post.process(open(nc).read()).text
+
+        park_x = params.MACHINE_DEFAULTS["parking_x"]
+        park_y = params.MACHINE_DEFAULTS["parking_y"]
+
+        # Exactly one XY move in the whole program, and it is the G53 park.
+        xy = [ln.strip() for ln in routed.splitlines()
+              if re.search(r"[XY]-?\d", ln.split(";")[0].upper())
+              and "M61" not in ln
+              and not ln.strip().startswith(";")]
+        stage_xy = [ln for ln in xy if "G53" in ln.upper()]
+        assert len(stage_xy) == 1, f"expected one park, got {stage_xy[:5]}"
+        assert f"X{park_x:g}" in stage_xy[0] and f"Y{park_y:g}" in stage_xy[0], \
+            stage_xy[0]
+
+        # And no trace of the work-origin park, at any feed.
+        for line in routed.splitlines():
+            bare = line.split(";")[0].replace(" ", "").upper()
+            assert not re.fullmatch(r"G1X0Y0F\d+", bare), \
+                f"the per-layer work-origin park survived: {line!r}"
+
+        # The park comes before the first scan, or the blade's path is not
+        # clear when the first recoat runs.
+        order = [ln.strip() for ln in routed.splitlines() if ln.strip()]
+        assert order.index("M611") > order.index(stage_xy[0].strip())
+
+        # Recoat routines: one between each pair of layers, none after the
+        # last, and the layer breaks match.
+        s = summarise(routed)
+        layers = int(BOX_MM[2] / LAYER_MM)
+        assert s["galvo_blocks"] == layers, s
+        assert s["layer_breaks"] == layers - 1, s
+        assert s["stage_blocks"] == layers, s     # 1 park + (layers - 1) recoats
 
 
 @needs_prusa

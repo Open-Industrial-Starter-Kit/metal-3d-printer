@@ -175,6 +175,20 @@ at the scan paths in the Toolpath view, and then **Save…** or **Send to
 Machine**. Sending hands the program to the same upload queue the Facing program
 uses. Each route keeps its own settings and its own named profiles.
 
+**The two routes also open at different numbers.** The Gantry panel opens at
+OLOS's own defaults, unchanged. The Galvo panel opens at galvo speeds — 400 to
+800 mm/s against the gantry's 33 to 50 — because the mirrors and the gantry
+have nothing in common on this point, and CPU-C obeys an `F` word literally.
+Every one of those is an ordinary control you can change, and **Reset** returns
+each panel to its own route's values, not the other's. They are a starting
+point taken from the published 316L window for a ~200 W fiber source; nothing
+in them is calibrated on this machine.
+
+**The laser is armed by hand.** A sliced program carries the geometry, the
+exposure and the recoat, and no arming step for either laser. A job traces its
+whole path with emission enable deasserted, so powering and arming the head
+stay deliberate operator actions. That is by choice, not an omission.
+
 **Slice floats in the bottom-left of the 3D view**, with its progress bar and
 status line, so the view runs to the bottom of the window instead of stopping
 short for a footer. It sits under the tool strip, at the far end of the same

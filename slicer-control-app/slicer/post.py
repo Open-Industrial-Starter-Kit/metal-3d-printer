@@ -14,20 +14,20 @@ take that output, and this module is both of them behind one interface:
   ``retarget.py``, so the mirrors scan and the gantry only recoats.
 
 Both return a :class:`PostResult`: the program, and a list of notes the
-interface shows. The notes are the point of this module. Two of them are the
-difference between a print and a confusing afternoon.
+interface shows. The notes are the point of this module.
 
-**The soft limits will kill an OLOS job silently.** CPU-B ships Piccola's
-envelope -- X 0..143, Y -145..0, Z -70..0 in ``Config.h`` -- and OLOS's very
-first instruction after the feedrate is ``G53 X-238.5 Y-158.0``, its bed
-reference. That is outside X 0..143, so
-``evaluateAndApplySoftLimitsForOutgoingLine`` returns false, and on the job path
-(``MetalPrinter_CPUB.ino`` around line 2469) a rejection calls
-``stopJobWithReset()`` and returns **without sending the app any error**. The
-machine stops at the second line of the program and nothing says why. The
-interactive move commands do answer ``softLimitExceeded``; the job path does
-not. So this module resolves every coordinate the way the firmware does and
-refuses to hand over a program that would die.
+**The soft limits no longer refuse anything, on either side.** They used to be
+the headline here: CPU-B shipped Piccola's envelope -- X 0..143, Y -145..0,
+Z -70..0 -- and OLOS's bed reference, ``G53 X-238.5 Y-158.0``, is outside it, so
+``evaluateAndApplySoftLimitsForOutgoingLine`` returned false and the job path
+called ``stopJobWithReset()`` **without sending the app any error**: the machine
+stopped at line two of the program and nothing said why. That is fixed in the
+firmware -- ``SOFT_LIMITS_ENABLED false`` in ``Config.h`` gates
+``isWithinSoftLimitRange()``, the jog-to-limit and the upload bounds check --
+and ``SOFT_LIMITS_ENFORCED`` below follows it, so this module reports extremes
+and refuses nothing. The machinery stays on both sides for when this machine's
+envelope is actually measured; the hard limit switches are the backstop
+meanwhile. The old failure is kept on the record because it was invisible.
 
 **The gantry route cannot fire the laser.** The laser gate and its power PWM are
 CPU-C pins (GP20 and GP21), driven by CPU-C's own ``M3``/``M5``/``S`` parser. In
@@ -241,44 +241,29 @@ def check_envelope(gcode, envelope=None, skip_galvo_blocks=False):
                 f"this machine, or move the bed reference and parking position "
                 f"in the Machine Routine settings."))
 
-    # The piston's direction, which is a different problem from the limits
-    # being too narrow and has a different fix.
+    # The piston's direction: SETTLED, 2026-12-07, and kept reported because
+    # the total travel is still worth seeing before a long job.
     #
     # OLOS steps the build piston with "G1 Z<layer_height>" after "G92 Z0", so
-    # it climbs by one layer height per layer -- +5 mm over a hundred layers of
-    # 0.05 mm. In LPBF the platform descends as the part grows, so on OLOS's
-    # machine positive Z is down. CPU-B's envelope runs Z -70..0, which says
-    # zero is the top of travel and down is negative. Both cannot be true: if
-    # the envelope is right about this machine, OLOS's step drives the piston
-    # *up*, into the recoater blade.
+    # it climbs by one layer height per layer. That used to be stated here as an
+    # open question, because CPU-B's inherited envelope ran Z -70..0 -- zero at
+    # the top, down negative -- and if that were right for this machine OLOS's
+    # step would drive the piston *up* into the recoater blade. It was
+    # deliberately not inverted on an assumption.
     #
-    # This is not corrected here. Inverting the sign on an assumption is how a
-    # recoater gets destroyed, and the machine's zero and direction convention
-    # has not been settled. So it is stated, with the evidence.
-    if "Z" in spans and env is None:
-        # Nothing enforces a Z convention now, so this cannot be stated as a
-        # refusal -- but it is still the thing most likely to break hardware,
-        # so it is said once, plainly, and does not block the export.
+    # The machine's own hand-written routine answers it: it steps "G1 Z0.05 F50"
+    # after "G92 Z0", positive, and it has been run. So OLOS's convention is
+    # this machine's convention, the inherited envelope's sign was Piccola's,
+    # and nothing needs inverting. See the header in
+    # slicer/olos/slicers_shared_methods.py for the full routine.
+    if "Z" in spans:
         zlo, zhi = spans["Z"]
         if zhi > 1e-6:
             notes.append(Note("info",
-                f"The build piston steps towards +Z, reaching {zhi:.2f} mm. "
-                f"OLOS climbs Z by one layer height per layer, which on its "
-                f"machine lowers the platform. Confirm that is true here "
-                f"before fitting the recoater blade: if +Z raises this "
-                f"platform instead, the piston climbs into the blade."))
-    elif "Z" in spans:
-        zlo, zhi = spans["Z"]
-        if zhi > 1e-6 and env["max_z"] <= 1e-6:
-            notes.append(Note("fail",
-                f"The build piston steps towards +Z, reaching {zhi:.2f} mm, but "
-                f"CPU-B's envelope allows Z {env['min_z']:.1f}..{env['max_z']:.1f} "
-                f"-- zero at the top and down negative. OLOS climbs Z by one "
-                f"layer height per layer, which on its machine lowers the "
-                f"platform. One of the two conventions is wrong for this "
-                f"machine, and guessing is how the recoater gets hit. Settle "
-                f"which direction lowers the piston, then either invert the "
-                f"sign here or correct SOFT_LIMIT_*_Z_MM."))
+                f"The build piston steps towards +Z, reaching {zhi:.2f} mm over "
+                f"the job. That is the right direction: this machine's own "
+                f"proven routine steps +Z after G92 Z0, the same convention "
+                f"OLOS uses, so the platform descends as the part grows."))
 
     for ax in ("A", "B"):
         if ax in spans:
@@ -306,6 +291,10 @@ class Post:
     #: Whether this route's stage blocks may command X and Y. Chooses which
     #: recoat routine the engine emits; see generate_routine_block.
     stage_moves_xy = True
+    #: Settings this route *starts* the operator at, overriding the schema's.
+    #: Not fixed values -- every one of them is an ordinary control the operator
+    #: can change. See GalvoPost for why a route needs its own.
+    default_overrides = {}
 
     def process(self, gcode, settings=None, envelope=None):
         raise NotImplementedError
@@ -359,6 +348,65 @@ class GalvoPost(Post):
     # The gantry holds still, so its routine moves only the reservoir, the
     # build piston and the recoater.
     stage_moves_xy = False
+
+    # ── Why this route needs its own exposure defaults ──────────────────────
+    #
+    # Every speed OLOS ships is a GANTRY speed, because OLOS scans with its
+    # gantry: 2000-3000 mm/min, which is 33-50 mm/s. Taken unchanged onto this
+    # route they are not merely slow, they are the wrong process. Measured on a
+    # real slice before this existed, a 20x20x5 mm box came out carrying nothing
+    # but F2000 and F3000 -- and CPU-C runs an F word faithfully, so the mirrors
+    # would have marked at 50 mm/s.
+    #
+    # Two things are wrong with that. The galvo is good for 30,000 mm/s, so the
+    # job takes 20-40x longer than it needs to. Worse, at S50 -- 100 W of a
+    # 200 W head -- 50 mm/s is about 2 J/mm of linear energy against the
+    # 0.2-0.3 J/mm an LPBF parameter set for 316L runs at: an order of
+    # magnitude too much, deposited into a melt pool that dwells nine times
+    # longer. That keyholes and spatters rather than printing.
+    #
+    # The numbers below are a STARTING POINT from the published 316L window for
+    # a ~200 W fiber source (roughly 700-1200 mm/s at 0.08-0.12 mm hatch and
+    # 60-120 J/mm3), not values measured on this machine. They are defaults
+    # precisely so they can be changed: nothing here is calibrated, and the
+    # first real prints are what will set them. What they guarantee is that the
+    # galvo panel does not open holding the diode's gantry speeds.
+    #
+    # Speeds are mm/min, because that is what a G-code F word is. 48000 mm/min
+    # is 800 mm/s.
+    default_overrides = {
+        # Bulk infill and the walls around it.
+        "infill_speed": 48000,              # 800 mm/s
+        "contour_speed": 36000,             # 600 mm/s, slower for edge definition
+        "infill_power": 70,                 # % -> 140 W of 200 W
+        "contour_power": 60,                # % -> 120 W
+
+        # First layers fuse to the plate rather than to powder: more energy,
+        # less speed, which is the usual compensation.
+        "first_infill_speed": 30000,        # 500 mm/s
+        "first_contour_speed": 24000,       # 400 mm/s
+        "first_infill_power": 75,
+        "first_contour_power": 70,
+
+        # The transition band between the two.
+        "intermediate_infill_speed": 42000,
+        "intermediate_contour_speed": 30000,
+
+        # Roof/skin passes, which are hatches like the infill and so take the
+        # infill's exposure. Left at OLOS's 50 % they were the one place a
+        # sliced galvo program still carried a diode-route power.
+        "flat_surface_skin_speed": 48000,
+        "flat_surface_skin_power": 70,
+        "flat_surface_skin_second_pass_speed": 48000,
+        "flat_surface_skin_second_pass_power": 70,
+        "slanted_surface_skin_speed": 48000,
+        "slanted_surface_skin_power": 70,
+        "surface_skin_power": 70,           # Advanced, hidden; same pass
+
+        # NOT overridden on purpose: layer_speed. It is the Z move between
+        # layers -- a stage axis on this route -- so the gantry's 1000 mm/min
+        # is the right number and a galvo speed would be nonsense for it.
+    }
 
     def process(self, gcode, settings=None, envelope=None):
         settings = settings or {}

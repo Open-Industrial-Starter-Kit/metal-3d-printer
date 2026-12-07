@@ -40,6 +40,12 @@ from .binary import resolve_prusa_slicer
 from .binary import cli_platform_flags
 
 
+#: How long the PrusaSlicer SLA export may take before it is treated as hung.
+#: Override with ``$OISK_PRUSA_SLICER_TIMEOUT`` (seconds). See the call site.
+PRUSA_SLICER_TIMEOUT_S = float(
+    os.environ.get("OISK_PRUSA_SLICER_TIMEOUT") or 600)
+
+
 class PrusaSlicer:
     def __init__(self):
         self.image_to_gcode_helper = ImageToGcodeHelper()
@@ -112,8 +118,28 @@ class PrusaSlicer:
         # model it declines to slice, a display geometry it rejects. Keep stderr
         # so the reason can be reported, and then verify the archive rather than
         # letting zipfile fail later on a missing or stale file with no context.
-        proc = subprocess.run(slicer_cmd, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.PIPE, text=True)
+        # A timeout, because this call has been seen to hang outright: a
+        # PrusaSlicer at 0 % CPU with no window and no output, for as long as it
+        # was left. Without one the parent blocks forever in communicate() --
+        # which in the app is the slice thread, so the Slice button never comes
+        # back and the only way out is force-quitting. model.py's --info call
+        # already passes one; this is the long-running call and had none.
+        #
+        # Generous on purpose: this is the whole SLA export, and the cap is
+        # there to break a hang, not to police a slow part. Measured here, a
+        # 20 x 20 x 5 mm box exports in 0.3 s.
+        try:
+            proc = subprocess.run(slicer_cmd, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.PIPE, text=True,
+                                  timeout=PRUSA_SLICER_TIMEOUT_S)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(
+                f"PrusaSlicer did not finish within "
+                f"{PRUSA_SLICER_TIMEOUT_S:g} s and was stopped.\n"
+                "It is a GUI binary in CLI mode and has been seen to hang with "
+                "no output at all. Check that no PrusaSlicer window is waiting "
+                "for input, then try again.\n\n"
+                f"Model: {slicing_data['model_file_path']}") from exc
         if proc.returncode != 0:
             # PrusaSlicer's own message is the only thing that explains these,
             # and ``check=True`` would discard it: a CalledProcessError prints

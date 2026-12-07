@@ -192,6 +192,53 @@ def test_a_form_with_nothing_opened_still_reports_its_own_defaults():
 
 
 @check
+def test_the_galvo_panel_opens_at_galvo_speeds_not_the_gantrys():
+    """A route's own defaults reach the form, its controls and its Reset.
+
+    The reason this mechanism exists: every speed OLOS ships is a gantry speed,
+    2000-3000 mm/min, and CPU-C obeys an F word literally -- so the galvo panel
+    inheriting them had the mirrors marking at 33-50 mm/s instead of the
+    hundreds of mm/s LPBF uses. GalvoPost.default_overrides is where the route
+    says so."""
+    from ui.slicer_form import SettingsForm, form_defaults
+    from slicer.post import GalvoPost, GantryPost
+
+    over = GalvoPost.default_overrides
+    assert over, "the galvo route declares no defaults of its own"
+    assert not GantryPost.default_overrides, \
+        "the gantry route is OLOS unchanged and must declare none"
+
+    galvo = SettingsForm(route_defaults=over)
+    gantry = SettingsForm(route_defaults=GantryPost.default_overrides)
+
+    # Reported from an unopened form...
+    for key, want in over.items():
+        assert galvo.values()[key] == want, (key, galvo.values()[key], want)
+        assert gantry.values()[key] == schema.defaults()[key], key
+
+    # ...and the same once a control has actually been built, which is a
+    # separate path: _Group resolves its opening value per control rather
+    # than having apply() reach in afterwards.
+    for group in galvo._groups.values():
+        if any(f.key in over for f in group._fields):
+            group._build()
+    for key, want in over.items():
+        assert galvo.values()[key] == want, ("built", key, galvo.values()[key])
+
+    # Reset means "back to how THIS route opened", not the schema's.
+    galvo.reset()
+    for key, want in over.items():
+        assert galvo.values()[key] == want, ("after reset", key)
+    assert galvo.values() == form_defaults(over)
+
+    # And the whole point: no marking speed left at a gantry feed. The route
+    # overrides every speed that becomes an F word on a scan path.
+    for key, want in over.items():
+        if key.endswith("_speed"):
+            assert want >= 20000, (key, want, "still a gantry feed")
+
+
+@check
 def test_form_values_satisfy_the_engine():
     from ui.slicer_form import SettingsForm
     class MS:
