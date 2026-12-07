@@ -9,7 +9,7 @@ Preparation documents for a future CE conformity assessment of the OISK Metal 3D
 | **[CE-01 Requirements Database](CE-01_Requirements_Database.pdf)** | Legislation register, standards register, Annex III EHSR checklist of Regulation (EU) 2023/1230, review of the AP 5.1 document library, bought-in components register | AP 5.1 a, AP 5.2 |
 | **[CE-02 Preliminary Risk Assessment](CE-02_Preliminary_Risk_Assessment.pdf)** | Limits of the machine, 37 hazards with risk estimation and measures, safety functions with required performance level | AP 5.2 |
 | **[CE-03 Technical File Skeleton](CE-03_Technical_File_Skeleton.pdf)** | Annex IV map, machine description, scope boundary, production control, draft EU declaration of conformity, outline of the instructions | AP 5.2 a |
-| **[CE-04 Gap List and Action Plan](CE-04_Gap_List_and_Action_Plan.pdf)** | Decisions needed, 35 actions with priority and horizon | AP 5.1 / 5.2 |
+| **[CE-04 Gap List and Action Plan](CE-04_Gap_List_and_Action_Plan.pdf)** | Decisions needed, 37 actions with priority and horizon | AP 5.1 / 5.2 |
 
 ## Legal basis
 

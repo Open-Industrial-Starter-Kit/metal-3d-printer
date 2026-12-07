@@ -10,7 +10,7 @@ Introduction
 
 The OISK Metal 3D Printer is an open source metal additive manufacturing machine based on **Laser Powder Bed Fusion (LPBF)**. It is designed as a *dual-configuration* platform: the same machine architecture can be operated with a low-cost multi-diode laser source or with a fiber laser source, so that the cost and the capability of the machine can be scaled to the application.
 
-The machine is built around a Cartesian gantry carrying the optics over a circular build area, with a reserve cylinder and a printing cylinder driven by stepper-actuated pistons, a blade recoater for powder deposition, and a fully enclosed stainless steel cabinet running a nitrogen atmosphere. The current prototype runs a **60 W, 450 nm blue diode** source and has been validated with **316L stainless steel**.
+The machine is built around a Cartesian gantry carrying the optics over a circular build area, with a reserve cylinder and a printing cylinder driven by stepper-actuated pistons, a blade recoater for powder deposition, and a fully enclosed 3 mm aluminium cabinet running a nitrogen atmosphere. The current prototype runs a **60 W, 450 nm blue diode** source and has been validated with **316L stainless steel**.
 
 The aim of the project is to make metal additive manufacturing accessible outside of the proprietary, closed and expensive machine market, by releasing a replicable machine with open CAD, open electronics, open documentation and open software.
 
@@ -31,7 +31,7 @@ Specifications
 - validated layer height: 0.075 mm
 - build chamber: fully enclosed, nitrogen atmosphere, chamber O₂ typically below 0.5% after purge
 - thermal architecture: passive - no build-plate heater, no chamber pre-heat, no active cooling
-- housing: stainless steel cabinet with viewing window, aluminium profile frame
+- housing: 3 mm aluminium cabinet with laser safety viewing windows, aluminium profile frame
 - controller: Metal 3D Printer Control Board V2 - 3 × RP2350B (motion, supervisor, galvo and laser), grblHAL motion control
 - validated material: 316L (1.4404) stainless steel, gas atomised, 10-45 µm
 - software: OLOS - Open Lab Operating System

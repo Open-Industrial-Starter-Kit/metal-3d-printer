@@ -2,7 +2,7 @@
 title: Technical File Skeleton
 subtitle: Structure of the technical documentation per Annex IV of Regulation (EU) 2023/1230, machine description, scope boundary, quality measures, draft EU declaration of conformity and outline of the instructions for use
 docid: CE-03
-version: 0.1
+version: 0.2
 date: 2026-12-07
 status: Draft for joint review (InMachines / HSU)
 ap: AP 5.2 ("vorläufige technische Unterlagen für CE-Zertifizierung")
@@ -28,17 +28,18 @@ This document is the frame of the future technical file. For each element that A
 | Control | Metal 3D Printer Control Board V2: 3 × RP2350B (CPU-A grblHAL motion, CPU-B supervisor and communication, CPU-C galvo and fiber laser), 24 V DC 10 A; host software OLOS / slicer-control app over USB, Ethernet planned |
 | Validated material | 316L (1.4404), gas atomised, 10–45 µm, layer 0.075 mm |
 | Intended use | See CE-02 §2.1 (to be agreed). Recommendation: professional environments only, non-reactive powders only |
-| Mass, dimensions, supply data | To be measured (mains voltage, frequency, rated current, compressed-air/N₂ supply pressure and flow) |
+| Dimensions | Cabinet approx. 808 × 608 × 1582 mm (W × D × H, from the STEP model); 3 mm aluminium housing, nitrogen chamber sealed with rubber gaskets into the frame and a silicone door seal, door clamped by butterfly bolts, two LS14 laser safety windows (Edmund Optics, 100 × 200 mm), emergency stop on the front |
+| Mass, supply data | To be measured: mass (CAD estimate 150–200 kg), mains voltage, frequency, rated current, compressed-air/N₂ supply pressure and flow |
 
 # 3 Scope boundary – what is "the machine"
 
-The prototype runs as a **system**: printer + containment tent + air filter unit + gas plant (compressor, membrane nitrogen generator, buffer tank, vacuum pump) + PC/operator station. The CE assessment needs one clear boundary, because everything inside it becomes InMachines' responsibility as manufacturer. If several machines are arranged to work together as a whole, that assembly may itself count as machinery (Annex III 1.3.5).
+In the lab the prototype runs as a **system**: printer + containment tent with supply fan and extracting filter unit + gas plant (compressor, membrane nitrogen generator, compressed-air receiver, vacuum pump) + PC/operator station. **Decided 7 Dec 2026:** the tent, fan and filter unit are InMachines' lab infrastructure and will not be delivered, so option C is out. Still open: A or B, depending on whether the gas plant is delivered. The CE assessment needs one clear boundary, because everything inside it becomes InMachines' responsibility as manufacturer. If several machines are arranged to work together as a whole, that assembly may itself count as machinery (Annex III 1.3.5).
 
 | Option | Inside the CE boundary | Consequence | Assessment |
 |---|---|---|---|
 | A – Printer only (recommended for the first CE) | Printer, control board, enclosure, internal gas lines up to an inlet connector, integrated O₂ sensor, safety chain, (new) integrated filtration/extraction | Gas supply and room measures are user-side requirements in the instructions (pressure, purity, flow, ventilation, O₂ room monitor) | Smallest file; clear interface; needs integrated powder capture (1.5.13) because the tent is outside |
-| B – Printer + gas plant | Option A + compressor, N₂ generator, buffer tank, vacuum pump | DoCs of all bought-in pressure equipment; assembly assessment; PED/SPVD interface | Feasible if all parts are bought CE-marked; no self-built PSA column |
-| C – Complete system incl. tent and filter unit | Option B + containment tent + air filter | Tent becomes part of the safeguarding concept; ventilation and O₂ inside tent are manufacturer's job | Largest effort; tent is hard to standardise for third parties |
+| B – Printer + gas plant | Option A + compressor, N₂ generator, compressed-air receiver, vacuum pump | DoCs of all bought-in pressure equipment; assembly assessment; PED/SPVD interface | Feasible if all parts are bought CE-marked; no self-built PSA column |
+| C – Complete system incl. tent and filter unit | Option B + containment tent + supply fan + extracting filter | Tent becomes part of the safeguarding concept | **Excluded** – tent, fan and filter are not delivered. They can appear in the instructions as an example of suitable room measures |
 
 **Open-source aspect.** The design files are published under CERN-OHL-S-2.0. Publishing files is not placing a product on the market. Anyone who builds and puts a machine into service, or sells one, becomes its manufacturer and must carry out the conformity assessment. InMachines' technical file can be published as a template, but the DoC applies only to machines that InMachines itself places on the market. The repository README and the instructions should say this.
 
@@ -56,7 +57,7 @@ The prototype runs as a **system**: printer + containment tent + air filter unit
 | (h) | Means used in production to ensure conformity with the design | CE-03 §5 | – | [OPEN] |
 | (i) | Instructions for use and information of Annex III 1.7.4 | CE-03 §7 outline → instructions document | Not started | [OPEN] |
 | (j) | Declaration of incorporation (partly completed machinery) | – | Not applicable (complete machine) | [NA] |
-| (k) | DoCs of incorporated products under other Union legislation | `ce/evidence/supplier_DoC/` | See CE-01 R5 | [OPEN] |
+| (k) | DoCs of incorporated products under other Union legislation | `ce/evidence/supplier_DoC/` | See CE-01 R5. Includes declarations of incorporation of partly completed machinery built in (e.g. innoSCAN II galvo – requested) | [OPEN] |
 | (l) | Internal measures for series production | CE-03 §5 | – | [OPEN] |
 | (m) | Source code / logic of safety-related software (on request of an authority) | `firmware/` (public) | Public, but safety functions are not yet defined in it | [PART] |
 | (n) | Sensor-fed / autonomous machinery description | – | Not applicable (no autonomous behaviour) | [NA] |
@@ -125,14 +126,14 @@ The instructions may be supplied in digital form. The machine must then say wher
 
 1. **General information** – manufacturer, type, serial number, version of the instructions, DoC (or where to find it), open-source licence and who is the manufacturer of a self-built machine
 2. **Intended use and limits** – materials, environments, user qualification, foreseeable misuse (CE-02 §2.1)
-3. **Safety** – laser class and residual laser risks, powder hazards, nitrogen, hot surfaces, PPE (laser eyewear for 450 nm and 1080 nm, FFP3, gloves), safety functions and how to test them, labels on the machine
+3. **Safety** – laser class and residual laser risks, powder hazards, nitrogen, hot surfaces, PPE (laser eyewear for 450 nm and 1080 nm; FFP3, full-face mask EN 136 with P3 filters, or powered respirator EN 12941 TH3P; nitrile gloves; Type 5/6 antistatic coverall; ESD safety shoes; filtering respirators give no protection against nitrogen / oxygen deficiency), safety functions and how to test them, labels on the machine
 4. **Description** – components, controls, indicators, operating modes, technical data (supply, noise, mass, dimensions)
 5. **Transport, installation and commissioning** – lifting, location, ventilation and O₂ monitor, gas and electrical connection, earthing, first commissioning checklist including SF1–SF7 validation
 6. **Operation** – powder handling and loading, purge, starting a build, monitoring, pause and stop, cool-down, part and powder removal, sieving and reuse of powder
 7. **Cleaning and maintenance** – schedule, filters, window and lens, recoater blade, seals, O₂ sensor replacement, safe isolation and lock-out
 8. **Fault finding** – alarms and messages, what the user may and may not do
 9. **Software** – OLOS/slicer, firmware versions, safe update procedure, network connection and cyber-security advice
-10. **Decommissioning and disposal** – powder and filter waste, WEEE
+10. **Decommissioning and disposal** – powder and filter waste in closed antistatic bags, disposed of as hazardous waste; WEEE
 11. **Annexes** – wiring diagrams, spare parts list, declaration of conformity, test record template
 
 # 8 Next steps for this document
