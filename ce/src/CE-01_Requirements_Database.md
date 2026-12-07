@@ -1,0 +1,262 @@
+---
+title: Requirements Database
+subtitle: Legislation, standards, essential health and safety requirements, document library and bought-in components for the OISK Metal 3D Printer
+docid: CE-01
+version: 0.1
+date: 2026-12-07
+status: Draft for joint review (InMachines / HSU)
+ap: AP 5.1 (deliverable a) and AP 5.2
+commit: 05e9131
+---
+
+# 1 Purpose and how to use this document
+
+Anlage N1 of the contract asks, under **AP 5.1 a**, for a "database with all documents and requirements needed for certification". Under **AP 5.2** it asks for the identification of the relevant legislation and standards as a step towards the preliminary technical documentation. This document is that database. It brings together four registers that point to each other:
+
+| Register | Section | Answers the question |
+|---|---|---|
+| R1 Legislation | 3 | Which EU acts apply to the machine, and which do not (with the reasons)? |
+| R2 Standards | 4 | Which standards give the technical solutions, which type they are (A/B/C), and whether they are in our library? |
+| R3 EHSR checklist | 5 | For each essential health and safety requirement of Annex III of Regulation (EU) 2023/1230: does it apply, how is it met, where is the evidence, what is open? |
+| R4 Document library | 6 | Which files from the AP 5.1 collection are usable, outdated, mislabelled or missing? |
+| R5 Bought-in components | 7 | Which purchased parts need a declaration, certificate or rating from their supplier? |
+
+The machine under assessment is the **OISK Metal 3D Printer** as documented in the repository at commit `05e9131` (7 Dec 2026): an LPBF machine with a 60 W 450 nm diode laser (built and validated with 316L) and a planned 200 W 1080 nm fiber laser with galvo scanner (dual configuration), five stepper axes, a stainless steel enclosure under nitrogen, and the Control Board V2.
+
+Status tags used throughout: [OK] covered and evidenced, [PART] partly covered or not yet evidenced, [OPEN] not addressed, [NA] not applicable.
+
+# 2 Regulatory timeline and conformity route
+
+<div class="warn" markdown="1">
+**The legal basis changes before the machine can be CE marked.** Directive 2006/42/EC applies to machinery placed on the market up to and including **19 January 2027**. From **20 January 2027** the Machinery Regulation **(EU) 2023/1230** applies, with no transition period. The prototype will not be placed on the market before that date, so all preparation work in this folder is done against **Regulation (EU) 2023/1230**. Annex N1 refers to the "Maschinenrichtlinie"; we read that as "the EU machinery legislation in force when the machine is placed on the market".
+</div>
+
+| Date | Event | Consequence for this machine |
+|---|---|---|
+| 19 Jan 2027 | Last day of Directive 2006/42/EC | Not relevant: no market placement planned before then |
+| 20 Jan 2027 | Regulation (EU) 2023/1230 applies | Annex III EHSRs, Annex IV technical file, Annex V DoC |
+| 11 Dec 2027 | Cyber Resilience Act (EU) 2024/2847: main obligations apply (reporting obligations since 11 Sep 2026) | Applies if the machine is sold after this date with Ethernet/USB connectivity, see R1 |
+| 31 Dec 2026 | End of the dtec.bw extension | Preparation documents (this folder) are the deliverable, not a CE marking |
+
+**Conformity route.** LPBF / additive manufacturing machines are not listed in Annex I (Parts A and B) of Regulation (EU) 2023/1230. The route is therefore **internal production control, Module A (Annex VI)**: the manufacturer runs the assessment, compiles the technical file and signs the EU declaration of conformity. No notified body is required. *Caveat:* Annex I Part B item 17 lists "logic units to ensure safety functions". If InMachines later sells its own safety logic as a separate product, that product would need a notified body. Using a certified, commercially available safety relay inside the machine avoids this.
+
+**Placing on the market of an open-source design.** CE obligations attach to whoever places a physical machine on the market. Publishing the design files is not placing on the market. Third parties who build a machine from the files and put it into service, or sell it, become manufacturers themselves. The instructions and repository README should say this clearly (see CE-03).
+
+# 3 R1 – Legislation register
+
+| # | Legal act | Applies? | Reason | What it requires from us |
+|---|---|---|---|---|
+| L1 | **Regulation (EU) 2023/1230** Machinery | [OK] Yes | Power-driven assembly with moving parts for a specific application | Risk assessment, Annex III EHSRs, Annex IV technical file, instructions, DoC (Annex V A), CE marking, type plate |
+| L2 | Directive 2006/42/EC Machinery | [NA] No | Repealed for products placed on the market from 20 Jan 2027 | Use only as background and for harmonised-standard references |
+| L3 | Directive 2014/30/EU EMC | [OK] Yes | Machine contains PWM drives, steppers, switch-mode PSUs, a galvo and an MCU board | EMC assessment and tests (emission + immunity), reference in DoC. Environment class (industrial vs residential/light industry) depends on the intended use, see note N1 |
+| L4 | Directive 2014/35/EU Low voltage | [PART] Indirectly | Annex III 1.5.1 of 2023/1230 applies the LVD safety objectives to machinery; conformity assessment for electrical risks is governed solely by the Machinery Regulation | No separate LVD reference in the DoC; electrical safety demonstrated via EN 60204-1 |
+| L5 | Directive 2011/65/EU RoHS (as amended, incl. 2017/2102 and Annex II amendments) | [OK] Yes | Electrical and electronic equipment; benchtop machine for labs is unlikely to qualify as a "large-scale stationary industrial tool" | Supplier RoHS declarations for all EEE parts, own PCB built RoHS-compliant, EN IEC 63000 technical documentation, reference in DoC |
+| L6 | Regulation (EC) 1907/2006 REACH | [PART] Yes, Art. 33 | Articles containing SVHC > 0.1 % w/w (e.g. lead in brass/aluminium alloys, cable PVC) | Supplier SVHC information, Art. 33 information duty. The 316L powder is a substance supplied by third parties: user needs its SDS (refer to it in the instructions) |
+| L7 | Directive 2012/19/EU WEEE (ElektroG in DE) | [OK] Yes | EEE placed on the DE market | Registration with stiftung ear before sale (B2B), crossed-out wheelie bin marking, take-back information |
+| L8 | Directive 2014/68/EU Pressure equipment | [PART] To clarify | Compressed air at 8 bar, nitrogen buffer tank, nitrogen generator. The zip components sheet also lists a self-built PSA column (S235 tube Ø219.5 mm, 10 bar valves) | If the gas plant is part of the machine scope: use only CE-marked pressure equipment and keep their DoCs. **Do not build the PSA column in-house** unless a full PED assessment is done. If the gas plant is user-supplied: specify the interface (pressure, purity, connector) in the instructions |
+| L9 | Directive 2014/29/EU Simple pressure vessels | [PART] To clarify | Air or nitrogen receivers below 30 bar may fall under SPVD instead of PED | Same as L8 – buy CE-marked receiver |
+| L10 | Directive 2014/34/EU ATEX equipment | [PART] To assess | Fine 316L powder (10–45 µm, fines < 15 µm present) can form combustible dust clouds during handling. EN ISO/ASTM 52938-1 explicitly excludes operation *in* explosive atmospheres | Explosion risk assessment of the powder (KSt, MIE, MIT data from supplier or literature). Goal: show that no zone is created inside the machine in normal operation (inert gas, small quantities), so ATEX does not apply to the machine. Powder vacuum cleaner and filter units: specify ATEX-rated equipment (user side, Directive 1999/92/EC) |
+| L11 | Regulation (EU) 2024/2847 Cyber Resilience Act | [PART] From 11 Dec 2027 | Product with digital elements: Ethernet (W5500), USB, firmware update via `$UF2` | If placed on the market after 11 Dec 2027: CRA conformity, vulnerability handling, SBOM. Until then: Annex III 1.1.9 and 1.2.1 of 2023/1230 already cover protection against corruption |
+| L12 | Directive 2014/53/EU Radio equipment | [NA] No | The CPU-B port removed WiFi/BLE (ESP32-C3); Control Board V2 has no radio | Re-check if a radio module is ever added |
+| L13 | Regulation (EU) 2023/988 General product safety | [NA] Largely no | Covered by sector legislation (Machinery Regulation) for the same risks; target users are professional (SMEs, FabLabs) | Only relevant for risks not covered by L1 |
+| L14 | Laser – no specific EU act | [NA] | Laser radiation is an EHSR of the Machinery Regulation (Annex III 1.5.12) | Use EN 60825-1, EN 60825-4, EN ISO 11553-1, EN ISO/ASTM 52938-1 |
+| L15 | Workplace laws (Directive 1999/92/EC ATEX workplace, 2006/25/EC artificial optical radiation, Gefahrstoffverordnung, TRGS 528 / TRGS 900) | [NA] User side | These bind the employer operating the machine, not the manufacturer | Give users the information they need: laser class, emissions, powder hazards, inert gas, PPE |
+| L16 | ProdSG / 9. ProdSV (DE) | [NA] | National implementation of the Directive; a Regulation applies directly | None beyond L1 |
+
+**Note N1 – EMC environment.** Annex N1 (4.1) says the machine should be usable in factories, FabLabs *and private households*. Residential use requires EMC emission limits for residential, commercial and light-industrial environments (EN IEC 61000-6-3 / EN 61000-6-1 or a product standard), which are stricter than industrial limits (EN IEC 61000-6-4 / -6-2). We recommend limiting the intended use to **professional environments (SMEs, FabLabs, makerspaces, labs) and excluding private households**. Reasons: laser Class 4 inside, metal powder handling, nitrogen. This decision drives the EMC test plan and the instructions.
+
+# 4 R2 – Standards register
+
+Type A = basic safety standard, B = generic safety standard, C = machine-specific. "Library" refers to the AP 5.1 collection (see R6 for the quality of each file). Harmonisation: standards cited under Directive 2006/42/EC do **not** automatically give a presumption of conformity under Regulation (EU) 2023/1230; check the Commission's list for 2023/1230 before using them in the DoC.
+
+<div class="landscape" markdown="1">
+
+| # | Standard | Title (short) | Type | Covers | In library | Use for this machine |
+|---|---|---|---|---|---|---|
+| S1 | **EN ISO/ASTM 52938-1:2025** | AM of metals – EHS – Part 1: Safety requirements for PBF-LB machines | **C** | All significant hazards of laser powder-bed metal machines | **No – obtain** | **Primary reference.** Its Annex A hazard list should be the backbone of the risk assessment. Excludes operation in explosive atmospheres and pyrophoric feedstock |
+| S2 | EN ISO/ASTM 52931:2023 | AM of metals – EHS – General principles for use of metallic materials | B/guide | Powder handling, storage, exposure, fire | No – obtain | Powder hazards, instructions for powder handling |
+| S3 | EN ISO 12100:2010 | General principles – risk assessment and risk reduction | A | Method | Yes (BS EN) | Method of CE-02 |
+| S4 | ISO/TR 14121-2:2012 | Risk assessment – practical guidance | Guide | Method | Preview only (8 p.) | Risk estimation method of CE-02 |
+| S5 | EN ISO 13849-1:2023 | Safety-related parts of control systems – Part 1 | B1 | PL of safety functions | **2008 edition, Bulgarian** – replace | Door/laser interlock, E-stop, reset |
+| S6 | EN ISO 13849-2:2012 | SRP/CS – Part 2: Validation | B1 | Validation | No | Validation of the safety functions |
+| S7 | EN IEC 62061:2021 | Functional safety of control systems | B1 | SIL alternative to 13849 | No | Only if a programmable safety controller is used |
+| S8 | EN ISO 13850:2015 | Emergency stop – principles for design | B2 | E-stop | Yes | E-stop design (currently missing on the machine) |
+| S9 | EN ISO 14119:2013 (check 2024 revision) | Interlocking devices associated with guards | B2 | Door interlock | No – obtain | Door switch selection, defeat resistance |
+| S10 | EN ISO 14120:2015 | Guards – fixed and movable | B2 | Enclosure, covers | No – obtain | Cabinet, covers, door |
+| S11 | EN ISO 14118:2017 | Prevention of unexpected start-up | B2 | Restart, isolation | No | Reset after door/E-stop/power loss |
+| S12 | EN ISO 13857:2019 | Safety distances (upper and lower limbs) | B1 | Openings, gaps | No | Gaps in enclosure, cable penetrations |
+| S13 | EN 60204-1:2018 | Electrical equipment of machines | B2 | Electrical safety | Yes (BS EN) | 230 V input, PE, disconnector, wiring, documentation |
+| S14 | EN 60825-1:2014 + A11:2021 | Safety of laser products – classification | B | Laser class, labels | **FDIS draft only** – replace | Classify machine (target Class 1), labels, embedded Class 4 |
+| S15 | EN 60825-4:2006 + A1/A2 | Laser guards | B | Enclosure and window resistance to beam | No – obtain | Prove enclosure withstands 60 W / 200 W beam (foreseeable exposure) |
+| S16 | EN ISO 11553-1:2020 | Laser processing machines – laser safety | B/C | Laser processing machines | Preview only (12 p.) – obtain | Laser safety requirements, interlocks, beam termination |
+| S17 | EN ISO 19353:2019 | Fire prevention and protection | B | Fire | No | Powder and condensate fire, filter fire |
+| S18 | EN 1127-1:2019 | Explosion prevention – basic concepts | B | Dust explosion | 2007 edition – replace | Explosion assessment (L10) |
+| S19 | EN ISO 14123-1:2015 | Reduction of risks from hazardous substances emitted by machinery | B | Powder, fumes | No | Containment and capture concept |
+| S20 | EN 1093 series | Evaluation of emission of airborne hazardous substances | B | Measurement | No | Optional: emission measurement around door / tent |
+| S21 | EN ISO 4414:2010 | Pneumatic fluid power – safety | B | Compressed air, valves | No | Gas supply and solenoid valves |
+| S22 | EN ISO 13732-1:2008 | Ergonomics – hot surfaces | B | Burns | No | Build plate, part and laser head temperatures |
+| S23 | EN IEC 61000-6-2 / -6-4 (industrial) or -6-1 / -6-3 (residential, light industry) | EMC generic standards | – | EMC | No | Per note N1 |
+| S24 | EN IEC 63000:2018 | Technical documentation for RoHS | – | RoHS | No | RoHS file |
+| S25 | EN ISO 20607:2019 | Instruction handbook – drafting principles | B | Instructions | No (reading list mis-cites it as EN ISO 14159) | Structure of the instructions |
+| S26 | EN 61310-1/-2/-3 | Indication, marking and actuation | B | Signals, markings, controls | No | Labels, indicators, E-stop colours |
+| S27 | EN ISO 7010:2020 | Graphical symbols – safety signs | – | Signs | No | Laser, hot surface, powder, gas signs |
+| S28 | EN 894 series | Ergonomics of displays and control actuators | B | HMI | No | Operator station |
+| S29 | EN ISO 11202 / EN ISO 3744 | Noise emission measurement | B | Noise | No (EN ISO 3741 listed) | Noise declaration if > 70 dB(A) at operator position |
+| S30 | IEC 62443-4-2 / EN 18031 series / prEN 50742 | Cyber security of components | – | Annex III 1.1.9 | No | Protection against corruption; prepares CRA |
+| S31 | DIN SPEC 3105-1/-2:2020 | Open Source Hardware – documentation and assessment | – | Contractual (Anlage N1 2.3) | Yes (ResearchGate copy) | Documentation release, not CE |
+| S32 | VDI 4500 sheets 1, 2, 4 | Technical documentation | – | Documentation practice | Yes | Structure of the instructions |
+| S33 | ISO/ASTM 52900:2021 | AM terminology | – | Terms | No | Consistent terms in the documents |
+
+</div>
+
+**Standards in the reading list that do not apply to this machine:** EN 1032 (vibration of mobile machinery), EN 50223 (electrostatic flock application), EN ISO 11161 (integrated manufacturing systems), EN 61496-1 (electro-sensitive protective equipment – unless a light curtain is added), EN 62745 (cableless control – not used), EN ISO 11145 (laser vocabulary only), IEC 62368-1 (IT equipment – relevant only for bought-in PSUs), EN ISO 13855 (approach speeds – only with ESPE).
+
+**Corrections to the reading list** (`Reading List.docx`): it was written for "our CNC" and needs a version for the metal printer. EN 1837 is a standard, not a directive. EN 62061 is described with the title of EN 61800-5-2. EN ISO 14159 is about hygiene; the instruction handbook standard is EN ISO 20607. EN ISO 12100 is the A-type standard, not the Low Voltage Directive. The C-type standard EN ISO/ASTM 52938-1 is missing.
+
+# 5 R3 – Annex III EHSR checklist (Regulation (EU) 2023/1230, Part 1)
+
+Numbering checked against the Regulation text in the library (`Directive-2006_42 new 2023 version.pdf`, OJ L 165, 29.6.2023). Parts 2 to 6 of Annex III (food, hand-held, wood, mobility, lifting, underground, lifting persons) do not apply. "Evidence" names the document that will hold the proof; CE-02 refers to the hazard IDs of the risk assessment.
+
+<div class="landscape small" markdown="1">
+
+| EHSR | Requirement | Applies | Current state (repo, 7 Dec 2026) | Planned measure / evidence | Standard | Status |
+|---|---|---|---|---|---|---|
+| 1.1.2 | Principles of safety integration (inherent design → safeguards → information); intended use and reasonably foreseeable misuse | Yes | No documented intended use, limits or misuse | Define limits and intended use (CE-02 §2, CE-03 §2) | EN ISO 12100 | [OPEN] |
+| 1.1.3 | Materials and products (substances used/created) | Yes | 316L powder, nitrogen, PTFE inserts, foam insulation, silicone sheet | Material list with temperature ratings; powder SDS reference | EN ISO/ASTM 52931 | [PART] |
+| 1.1.4 | Lighting | Yes | Not documented | Chamber lighting for inspection through the window and during cleaning | EN 1837 | [OPEN] |
+| 1.1.5 | Handling (mass, lifting points, transport) | Yes | Machine mass not documented | Mass, centre of gravity, lifting points, transport locks for axes | EN ISO 12100 | [OPEN] |
+| 1.1.6 | Ergonomics (incl. human–machine interface, fatigue, psychological stress) | Yes | Operator station inside tent; manual powder loading | Workstation layout, powder container mass, reach into chamber | EN 894, EN 1005 | [PART] |
+| 1.1.7 | Operating positions (hazardous atmosphere) | Yes | Operator works inside containment tent with nitrogen plant nearby | Move operator station outside the tent or add room O₂ monitoring (H27) | EN ISO/ASTM 52938-1 | [OPEN] |
+| 1.1.8 | Seating | No | – | – | – | [NA] |
+| 1.1.9 | **Protection against corruption** (connections, safety-critical software identified, protected, intervention evidence) | Yes | Ethernet, USB on every CPU, `$UF2` reboot-to-bootloader over the CPU-B link, JSON API that can command the laser | Identify safety-critical software; keep safety functions in hardware; protect/sign firmware updates; log firmware versions; disable remote laser commands with door open | EN 18031 / IEC 62443-4-2 (as guidance) | [OPEN] |
+| 1.2.1 | **Safety and reliability of control systems** (faults, logic errors, human error, malicious attempts; tracing log of safety software versions for 5 years) | Yes | Door handled in software only (`SAFETY_DOOR_ENABLE` commented out in grblHAL); Laser 1 relay driven by MCU GPIO; fiber interlock relay MCU-driven in series with door connectors | Hardwired safety chain with PLr per CE-02 §5 (safety relay, safety door switch, contactor/STO for laser supplies) | EN ISO 13849-1/-2 | [OPEN] |
+| 1.2.2 | Control devices (visible, identifiable, outside danger zone, E-stop) | Yes | Control via PC/app only; no physical start/stop/reset on machine | Physical control panel: main switch, E-stop, reset, laser-ready indicator | EN 60204-1, EN 61310 | [OPEN] |
+| 1.2.3 | Starting (only by deliberate action) | Yes | Start via software command; resume after pause possible | Start only with door closed + reset done; no automatic restart after power return | EN ISO 14118 | [PART] |
+| 1.2.4.1–4 | Normal stop, operational stop, **emergency stop**, assembly stop | Yes | No E-stop on board or machine | E-stop (cat. 0 for laser, cat. 0/1 for motion) acting on laser supplies and driver power | EN ISO 13850, EN 60204-1 | [OPEN] |
+| 1.2.5 | Selection of control or operating modes (e.g. service/alignment with door open) | Yes | `allowMotionWhenDoorOpen` and dry-run modes exist in CPU-B firmware (inherited from CNC) | Define modes: production, setup (motion at reduced speed, laser off), service (pilot laser only); lockable mode selector | EN ISO 11553-1, EN 60204-1 | [OPEN] |
+| 1.2.6 | Failure of power supply or communication network connection | Yes | Connection watchdog exists (CNC heritage); behaviour of fiber/diode laser on comms loss not documented | Laser off on comms loss / MCU reset (fail-safe relay states); no restart after power return | EN ISO 13849-1 | [PART] |
+| 1.3.1 | Stability | Yes | Not assessed | Stability check, feet, anchoring advice | EN ISO 12100 | [OPEN] |
+| 1.3.2 | Break-up during operation | Yes | Enclosure under vacuum during purge? (vacuum pump in start-up sequence) | Clarify if cabinet is evacuated; if yes, structural check of cabinet and window | – | [OPEN] |
+| 1.3.3 | Falling or ejected objects | Limited | Spatter inside closed chamber | Enclosure contains spatter | EN ISO 14120 | [PART] |
+| 1.3.4 | Surfaces, edges, angles | Yes | Stainless sheet cabinet, aluminium covers | Deburring, edge protection in design rules | – | [PART] |
+| 1.3.5 | Combined machinery | Maybe | Machine + gas plant + tent + filter | Decide machine boundary (CE-03 §3) | – | [OPEN] |
+| 1.3.7 / 1.3.8 | Moving parts (recoater blade, pistons, belts, gantry) and choice of protection | Yes | Moving parts inside closed chamber; motion with door open possible in firmware | Interlocked door stops motion (or reduced speed in setup mode); fixed guards on belts/pulleys outside the chamber | EN ISO 14120, 14119, 13857 | [PART] |
+| 1.3.9 | Uncontrolled movements | Yes | Z/A ball screws (slow, high force); behaviour when drivers disabled | Check back-driving of Z/A pistons under powder load | – | [OPEN] |
+| 1.4.1 | Guards and protective devices – general | Yes | Stainless cabinet, viewing window, door with sensor | Robust construction, not easily bypassed, no extra hazards | EN ISO 14120 | [PART] |
+| 1.4.2.1 | Fixed guards (only removable with tools, fixings stay attached) | Yes | Covers riveted/screwed | Check captive fasteners for service covers | EN ISO 14120 | [PART] |
+| 1.4.2.2 | **Interlocking movable guards** (door) | Yes | Door sensor is an end-stop channel (inductive type per components list, NC/NO selectable) – not a safety switch | Coded safety door switch (ISO 14119 type 2/4) with two channels into safety relay | EN ISO 14119 | [OPEN] |
+| 1.4.3 | Protective devices | No (no ESPE planned) | – | – | – | [NA] |
+| 1.5.1 | Electricity supply (LVD safety objectives) | Yes | 24 V board; 230 V side (PSUs NDR-480-24/-48, heater 230 V in components list) not documented | Main disconnector, PE bonding of cabinet/frame/door, fusing, IP2X, cable routing, wiring diagram | EN 60204-1 | [OPEN] |
+| 1.5.2 | Static electricity | Yes | Powder handling, PTFE parts, plastic tubes | Earth all conductive parts in powder path; antistatic tools | EN 1127-1, IEC/TS 60079-32-1 | [OPEN] |
+| 1.5.3 | Energy other than electricity (compressed air, nitrogen) | Yes | 8 bar compressed air, N₂ buffer tank | Isolation/vent valve, pressure limit, hose restraint | EN ISO 4414 | [OPEN] |
+| 1.5.4 | Errors of fitting | Yes | Many connectors (DB25, DB15, XH); swapping axis or laser cables | Keyed/labelled connectors; poka-yoke (Anlage N1 4.9) | – | [PART] |
+| 1.5.5 | Extreme temperatures | Yes | Passive thermal design; accumulated heat in substrate; laser head housing | Measure surface temperatures; cool-down time before door opening | EN ISO 13732-1 | [OPEN] |
+| 1.5.6 | Fire | Yes | Laser on metal powder; O₂ < 0.5 % after purge; filter collecting condensate | Laser enable only below O₂ threshold; fire-safe filter handling; no flammable materials near beam | EN ISO 19353, EN ISO/ASTM 52938-1 | [PART] |
+| 1.5.7 | Explosion | Yes | Fine 316L powder | Explosion assessment (L10) | EN 1127-1 | [OPEN] |
+| 1.5.8 | Noise | Yes | Galvo, steppers, fans; compressor and vacuum pump outside | Measure; declare if > 70 dB(A) | EN ISO 11202 | [OPEN] |
+| 1.5.9 | Vibrations | No (stationary, not hand-held) | – | – | – | [NA] |
+| 1.5.10 | Radiation (non-ionising, UV/blue light from melt pool) | Yes | Viewing window LS14 | Window rating covers process light | EN 12254 (screens), EN 60825-4 | [PART] |
+| 1.5.11 | External radiation | Limited | EMC immunity | Covered by EMC (L3) | – | [PART] |
+| 1.5.12 | **Laser radiation** (no accidental radiation; protect against direct, reflected, diffuse, secondary radiation; safe observation optics) | Yes | Class 4 diode (60 W, 450 nm) and Class 4 fiber (200 W, 1080 nm) inside enclosure; window LS14 rated for 450 nm and 1064–1085 nm per datasheet; no classification of the machine yet | Classify machine as Class 1 per EN 60825-1; laser guard assessment per EN 60825-4 for both sources; interlocked access; labels | EN 60825-1/-4, EN ISO 11553-1 | [OPEN] |
+| 1.5.13 | **Emissions of hazardous substances** (inhalation, skin, eyes) | Yes | Containment tent + recirculating air filter (outside the machine); PM2.5/PM10 sensor input on board | Integrate capture at the machine (glovebox-style or extraction at door); powder handling procedure; filter class H13/H14 | EN ISO 14123-1, EN ISO/ASTM 52931 | [PART] |
+| 1.5.14 | Risk of being trapped | Limited (chamber too small to enter) | – | Confirm by dimensions | – | [PART] |
+| 1.5.15 | Slipping, tripping, falling | Yes | Spilled powder around the machine; hoses | Powder spill tray; hose routing | – | [OPEN] |
+| 1.5.16 | Lightning | No | – | – | – | [NA] |
+| 1.6.1 | Maintenance (adjustment and maintenance points outside danger zones, with machine stopped) | Yes | Lens/window cleaning, filter change, recoater blade change | Maintenance plan; laser off and isolated | – | [OPEN] |
+| 1.6.2 | Access to operating and servicing points | Yes | – | Check reach into chamber and to electronics | EN ISO 13857 | [OPEN] |
+| 1.6.3 | Isolation of energy sources (lockable) | Yes | No lockable main switch documented | Lockable main disconnector; gas isolation valve; capacitor discharge info | EN 60204-1 | [OPEN] |
+| 1.6.4 | Operator intervention | Yes | Part removal, powder refill, depowdering | Procedures that minimise intervention; tools | – | [OPEN] |
+| 1.6.5 | Cleaning of internal parts | Yes | Powder residue and condensate inside chamber | Cleaning procedure without exposure (wet cleaning / ATEX vacuum) | EN ISO/ASTM 52931 | [OPEN] |
+| 1.7.1 | Information and warnings on the machine (in the official language(s)) | Yes | None documented | Labels: laser class, hot surface, inert gas, powder, electrical | EN 60825-1, EN ISO 7010, EN 61310 | [OPEN] |
+| 1.7.2 | Warning of residual risks | Yes | – | Warning devices (laser-on lamp, O₂ status) | EN 61310 | [OPEN] |
+| 1.7.3 | Marking (name, address, designation, type, serial no., year, CE) | Yes | – | Type plate design (CE-03 §6) | – | [OPEN] |
+| 1.7.4 | Instructions for use (may be digital, paper on request) | Yes | README, settings workbook, board user manual exist (not user instructions) | Instructions per CE-03 §7 | EN ISO 20607 | [OPEN] |
+| 1.7.5 | Sales literature must not contradict instructions | Yes | README makes claims on use and material | Align README with intended use | – | [PART] |
+
+</div>
+
+**Summary.** Of the 51 rows, 4 do not apply. The current prototype partly covers 16, and 31 are open. The open items with the largest effect on the design are 1.2.1/1.2.4/1.4.2.2 (hardwired safety chain), 1.5.12 (laser classification and guard assessment), 1.5.13 and 1.5.7 (powder), and 1.1.9 (protection against corruption). CE-04 turns these into an action plan.
+
+# 6 R4 – Document library (AP 5.1 collection)
+
+Review of each file in `AP 5.1 Shared/Documents`. Action codes: **keep**, **replace** (obtain current edition or full text), **rename** (file name does not match content), **drop** (not relevant to this machine).
+
+<div class="small" markdown="1">
+
+| File | Actual content | Assessment | Action |
+|---|---|---|---|
+| Directive-2006_42 new 2023 version.pdf | Regulation (EU) 2023/1230, OJ L 165, 29.6.2023 | Main legal basis | keep, rename `Regulation-2023_1230 Machinery.pdf` |
+| Directive-2006_42 Machining Directive English.pdf | Directive 2006/42/EC, OJ 2006 | Background only | keep |
+| Directive-2006_42 Machining Directive German.pdf | 2006/42/EC consolidated DE 26.07.2019 | Duplicate of next file | drop one copy |
+| Directive-2006_42.pdf | Same as above (DE consolidated) | Duplicate | drop |
+| Directive-2004_35 electrical equipment … .pdf | Actually **Directive 2014/35/EU** (LVD) – 2004/35 is the Environmental Liability Directive | Mislabelled duplicate of LVD | drop |
+| Directive-2014_35 Low Voltage.pdf | Directive 2014/35/EU | Indirect relevance (1.5.1) | keep |
+| Directive-2014_30 Electromagnetic Compatibility_.pdf | Directive 2014/30/EU | Applies | keep |
+| Directive-ROHS 2017-2102.pdf | Commission **proposal** COM(2017) 38, not the adopted act | Not the legal text | replace with consolidated Directive 2011/65/EU |
+| Directive-Reach 1907-2006.pdf | Actually **Regulation (EC) 440/2008** (REACH test methods, 739 p.) | Mislabelled | replace with consolidated REACH 1907/2006 (Art. 33, Annex XVII) |
+| Directive-2014_68 Pressure Equipment.pdf | Directive 2014/68/EU | Depends on gas-plant scope | keep |
+| Directive-2014_29 Simple Pressure Vessels .pdf | Directive 2014/29/EU | Depends on gas-plant scope | keep |
+| Directive-2014_34_ Explosive Atmosphere .pdf | Directive 2014/34/EU | To assess (L10) | keep |
+| Directive-2023-988 roduct Safety Regulation (EU) .pdf | Regulation (EU) 2023/988 GPSR | Largely not applicable | keep (fix name) |
+| BS-ISO 12100-2010 Safety of Machines.pdf | BS EN ISO 12100:2010 incl. corr. 2011 | Current A-standard | keep |
+| BS-60204-1 Safety of Machines .pdf | BS EN 60204-1:2018 | Current | keep |
+| HS EN ISO 13850-2015.pdf | BS EN ISO 13850:2015 | Current | keep |
+| HS-ISO.13849-1.2008.pdf | BDS EN ISO 13849-1:2008, **in Bulgarian** | Superseded (2015, now 2023) | replace with EN ISO 13849-1:2023 + 13849-2 |
+| HS-ISO 14121-1-… .pdf | ISO 14121-1:2007 | **Withdrawn**, replaced by ISO 12100:2010 | drop |
+| HS-ISO TR 14121-2-2012 … .pdf | ISO/TR 14121-2:2012, 8-page excerpt | Incomplete | replace with full text |
+| HS-ISO-11553-1-2020.pdf | ISO 11553-1:2020, 12-page preview | Incomplete | replace with EN ISO 11553-1:2020 full text |
+| HS-IEC 60825-1 Laser Safety.pdf | IEC 60825-1 Ed. 3 **FDIS** (draft) | Draft, not citable | replace with EN 60825-1:2014+A11:2021 |
+| HS-IEC 62368-1 … .pdf | IEC 62368-1:2010 Ed. 1 | Not applicable to the machine; outdated | drop |
+| BS-1127_1 Explosive atmospheres.pdf | BS EN 1127-1:2007 | Superseded by EN 1127-1:2019 | replace |
+| DIN SPEC 3105-1 Open Source Hardware- .pdf | ResearchGate copy of DIN SPEC 3105-1:2020 | Contractual, not CE | keep |
+| Issues.docx | Notes: ISO 13849-1 manual reset/restart/local control; ISO 13850 to check; "no mention of the laser pointer" in IEC 60825-1 | Useful – input to safety functions SF2/SF3 | keep, update |
+| Comments/HS - ISO 13849.docx | Reading notes on ISO 13849-1:2006, written for the CNC | Useful method notes | keep |
+| Read/3D-PRINTING-EQUIP-SAFETY-GUIDELINE_EDITION2.pdf | Industry compliance guideline for AM equipment | Good orientation | keep |
+| Read/Q&A 3D Printers Printed Products.pdf | European Commission Q&A (Ares(2020)1876396): 3D printers are machinery; lists EN ISO 12100, EN 60204-1, EN ISO 13849-1, EN ISO 13850, EN ISO 11553-1, EN 1127-1, EN ISO 19353, EN 60825-1/-4 for metal laser printers | Confirms our standards set (pre-dates 52938-1) | keep |
+| Read/AM Standards.pdf, Additive_Manufacturing.pdf | BSI slides (2013/2017); book chapter on AM quality standards | Background (part quality, not machine safety) | keep as background |
+| Read/ISO_12100…MacSafe, EN-ISO-12100relation…, SafetyofMachines…, Safety-of-Machinery_*.pdf, VDI 4500, axelent Risikobeurteilung | Guides and training material | Background | keep |
+| Reading List.docx | A/B standards list written for "our CNC" | Errors listed in §4 | replace by R2 of this document |
+| Use of DIN Open Spec 3105.xlsx | DIN SPEC 3105 terms, TsDC IDs, life cycle | Contractual documentation | keep |
+| Parts/Components Documentation.xlsx + datasheets | ~55 components (see R5) | Mixes CNC and metal printer parts | keep, split per machine |
+
+</div>
+
+**Missing from the library (obtain):** EN ISO/ASTM 52938-1:2025, EN ISO/ASTM 52931, EN ISO 13849-1:2023 and -2, EN ISO 14119, EN ISO 14120, EN ISO 14118, EN 60825-1 (published), EN 60825-4, EN ISO 11553-1 (full), EN ISO 19353, EN 1127-1:2019, EN IEC 61000-6-x, EN IEC 63000, EN ISO 20607, Directive 2011/65/EU (consolidated), REACH (consolidated), Regulation (EU) 2024/2847 (CRA). Licensed standards can be accessed through the HSU library (DIN Media / Nautos) – to be agreed with HSU.
+
+# 7 R5 – Bought-in components register
+
+Source: `Components Documentation.xlsx` (AP 5.1 zip) cross-checked with `OISK_Metal_3D_Printer_BOM_Preliminary.xlsx` and the PCB documentation. "Evidence needed" is what the technical file must contain for that part (Annex IV (k): DoCs of incorporated products covered by other Union legislation).
+
+<div class="landscape small" markdown="1">
+
+| Group | Component (part no.) | Used for | Safety relevance | Evidence needed | Status / remark |
+|---|---|---|---|---|---|
+| Laser | LASER TREE K60 (6-diode, 450 nm, 60 W+, 24 V 10 A) | Diode LPBF source | Class 4 source; measured 69–71 W | Manufacturer DoC, laser class label, IEC 60825-1 data, emission data | [OPEN] Consumer-market module; documentation quality to check |
+| Laser | Raycus RFL-C200A (200 W, 1080 nm) | Fiber source (planned) | Class 4, invisible; has DB25 interlock loop | Raycus DoC, user guide (interlock, power-on sequence) | [PART] Interface designed on board |
+| Optics | innoSCAN II-20 galvo (innotech) | Beam deflection | Failure → static beam | Datasheet, DoC (EMC) | [PART] |
+| Optics | F-theta SH-1064-175-254-12-FS; beam expander SHK-1064-2 | Fiber path | Back-reflection | Datasheets | [PART] |
+| Laser guard | Laser protective window LS14 (polymer, 100×200×3 mm) | Viewing window | Key element of Class 1 enclosure | EN 207/208 ratings (D LB5 at 315–534 nm, DIRM LB5 at 1064–1085 nm per datasheet); EN 60825-4 suitability for 60 W / 200 W foreseeable exposure | [PART] Ratings cover both wavelengths; exposure time limit must be shown |
+| Power | Mean Well NDR-480-24 (480 W, 24 V) | Board, steppers, diode laser | 230 V input | Mean Well DoC / CB report | [PART] Components list shows NDR-480-48 with 24 V specs – check which is fitted |
+| Power | HF100W-D-L / HF100W-TA (±15 V, 5 V) | Galvo supply | 230 V input | DoC (supplier unclear) | [OPEN] Board can generate ±15 V itself – decide |
+| Power | Nobsound 48 V 5 A GaN adapter | CNC spindle | – | – | [NA] CNC part, remove from metal printer list |
+| Drives | CL57T closed-loop drivers; 23E1K-12, 17E1K-07, 23HS30 steppers (StepperOnline) | Axes | Enable used for stop | DoC (EMC/RoHS) | [PART] |
+| Motion | SFU1204 ball screws, MGN12 guides, shafts, bearings, belts, pulleys | Axes, recoater | Mechanical | Datasheets (no CE) | [OK] No declaration needed |
+| Frame | Aluminium profiles 30×30/30×60, brackets, feet, T-nuts, AlMg3 covers, 7075 plates | Structure | Stability | Load data (remarks: "no certificate, figure out max load") | [PART] Calculation, not certificate, is the evidence |
+| Seals | PTFE, silicone sheet (−60 to +220 °C), insulation foam (−50 to +150 °C), door seal TPE | Gas tightness | Temperature, flammability near beam | Temperature ratings | [PART] |
+| Heating | Heater 96a2-220v-600w (Amazon) + fan ME45101V1 | Chamber heating | 230 V, fire | DoC; thermal cut-off | [OPEN] README says no chamber heating – confirm removed |
+| Sensors | Door / end stops SN04-P inductive (10–30 V) | Limits and **door** | Door switch is safety-relevant | Replace door sensor by ISO 14119 safety switch; SN04-P fine for limits | [OPEN] |
+| Sensors | O₂ sensor DFRobot SEN0465 (0–25 %, I²C) | Chamber O₂ | Process interlock (fire) | Datasheet, accuracy, lifetime (> 2 y) | [PART] Not a safety-rated sensor |
+| Sensors | Pressure sensor M3234 / MSP300; temp/humidity SEN0148; dust SDS011; NTC3950 | Monitoring | Information only | Datasheets | [OK] |
+| Gas | FSA solenoid valve M-1/4-24-C (10 bar, IP65); fittings PC16; PE tube 16/12 mm | Gas plant | Pressure | Datasheet; pressure rating ≥ supply | [PART] |
+| Gas | Midigas membrane N₂ generator, buffer tank, compressor (8 bar), vacuum pump | Gas plant | PED / SPVD / Machinery | Manufacturer DoCs | [OPEN] Scope decision |
+| Gas | CMS 260 molecular sieve; S235JR tube Ø219.5×5 (PSA column) | Self-built N₂ generator | Pressure vessel designed in-house | Full PED assessment if built | [OPEN] Recommend not to build |
+| Containment | Containment tent, air filter unit | Powder containment | Emission control | Filter class, DoC | [OPEN] Scope decision |
+| Feedstock | 316L powder (Fehrmann EB29759, m4p 316L.03), 10–45 µm | Material | Inhalation, fire/explosion | Supplier SDS, EN 10204 3.1 certificate, KSt/MIE data | [PART] 3.1 certificates exist; SDS not in library |
+| Control | Metal 3D Printer Control Board V2 (own design) | Control | Contains SRP/CS parts | Schematic, BOM, EMC/RoHS evidence, errata | [PART] |
+| CNC parts | Spindle 48 V 500 W ER16 (Wuhan…) | CNC only | – | – | [NA] remove from metal printer list |
+
+</div>
+
+# 8 Maintenance of this database
+
+This document is generated from `ce/src/CE-01_Requirements_Database.md` in the repository (`python3 ce/tools/build.py ce/src ce`). Update the source, rebuild the PDF and commit both. Keep R1–R5 in step with CE-02 (hazard IDs) and CE-04 (action IDs).
