@@ -907,7 +907,8 @@ class TypeCoordinatesDialog(QDialog):
             self._inputs[axis].setPlaceholderText(f"{pos.get(key, 0.0):.2f}")
 
     def _refresh_galvo_placeholders(self, *_):
-        gx, gy = self._conn.galvo_position()
+        # A property on Connection, not a method -- do not add parentheses.
+        gx, gy = self._conn.galvo_position
         self._inputs["GX"].setPlaceholderText(f"{gx:.2f}")
         self._inputs["GY"].setPlaceholderText(f"{gy:.2f}")
 
