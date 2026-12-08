@@ -530,6 +530,10 @@ DEBUGGING_KEYS = ("debuggingBase", "debuggingStatus",
 #: Usable bed, mm (firmware Config.h MAX_WORK_DIMENSION_XY_MM, grbl $130/$131).
 WORK_AREA_MM = (150.0, 150.0)
 
+#: Galvo scan field, mm (CPU-C X_MAX_POS_MM / Y_MAX_POS_MM). CPU-C REFUSES
+#: a setGalvoPosition outside this rather than clamping it.
+GALVO_FIELD_MM = 250.0
+
 # Procedure-completion message types (msg["type"]) forwarded as signals
 _COMPLETION_TYPES = frozenset({
     "homingCompleted", "resumeCompleted",
@@ -810,6 +814,25 @@ class Connection(QObject):
         if on != self._galvo_power:
             self._galvo_power = on
             self.galvo_power_changed.emit(on)
+        self.request_galvo_status()
+
+    def set_galvo_position(self, x: float, y: float) -> None:
+        """Park the galvo mirrors at one point in the scan field.
+
+        No optimistic update, unlike `set_galvo_power`: CPU-C refuses an
+        out-of-range value outright instead of clamping it, so showing the
+        asked-for point before the reply would be a straight lie on exactly
+        the case worth seeing. The status read reconciles instead.
+
+        This turns CPU-C's `galvoStreaming` off -- a parked point would be
+        overwritten by the next sweep frame microseconds later -- so a job
+        has to turn streaming back on explicitly. CPU-C answers with a
+        `galvoPowerOff` warning if the relays are open; the frames still go
+        out and the PIO holds them, so the head moves there once power
+        arrives.
+        """
+        self.cpuc({"type": "command", "commandType": "setGalvoPosition",
+                   "x": round(float(x), 4), "y": round(float(y), 4)})
         self.request_galvo_status()
 
     def set_laser_power(self, on: bool) -> None:

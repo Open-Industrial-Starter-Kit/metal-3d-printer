@@ -23,6 +23,7 @@ from ui.widgets import lbl, btn, rounded_dialog_card
 from ui.scale import fs, px, bind, autoscale
 from ui import icons
 from ui.tooltips import TRANSPARENT
+from connection import GALVO_FIELD_MM
 
 
 #: Left/right padding inside a FlowDialog's white card. Shared so a phase row
@@ -802,31 +803,57 @@ class HomingOptionsDialog(QDialog):
 # ── Small input dialogs ───────────────────────────────────────────────────────
 
 class TypeCoordinatesDialog(QDialog):
-    """Move-to dialog — mobile 'move to' modal parity.
+    """Move-to dialog — mobile 'move to' modal parity, plus the galvo.
 
-    A machine / job coordinate-system tab (each field's *placeholder* shows the
-    current position in the selected system, updated live), per-axis inputs and
-    a Go button, plus two quick-action cards (go to XY₀ / bed to front). Entering
-    value(s) and pressing Go moves there in the selected system: job → ``move*``
-    (work coords), machine → ``moveMachine*`` (absolute). The dialog issues the
-    commands via *conn* itself and closes on action."""
+    Three coordinate systems behind a tab: machine (absolute), job (work
+    offsets) and the galvo's own scan field. Each field's *placeholder* shows
+    the current position in the selected system, updated live. Entering
+    value(s) and pressing Go moves there: job → ``move*`` (work coords),
+    machine → ``moveMachine*`` (absolute), galvo → ``setGalvoPosition`` on
+    CPU-C. The dialog issues the commands via *conn* itself and closes on
+    action.
 
-    # axis → (job-position key, machine-position key)
-    _AXIS_KEY = {"X": ("jx", "mx"), "Y": ("jy", "my"),
-                 "Z": ("jz", "mz"), "A": ("ja", "ma")}
+    On this machine A is the powder reservoir and B the recoater blade, both
+    LINEAR in millimetres. Piccola's A was rotary and this dialog used to
+    label it in degrees; that reading does not survive the port.
+
+    A and B are job-only. The firmware has ``moveA``/``moveB`` in work
+    coordinates and no machine-coordinate counterpart, so rather than invent
+    one out of a work offset the app may have stale, the two rows grey out on
+    the machine tab and say why."""
+
+    #: axis → (job-position key, machine-position key)
+    _AXIS_KEY = {"X": ("jx", "mx"), "Y": ("jy", "my"), "Z": ("jz", "mz"),
+                 "A": ("ja", "ma"), "B": ("jb", "mb")}
+
+    #: Gantry axes, in the order they are shown.
+    _GANTRY = ("X", "Y", "Z", "A", "B")
+
+    #: Axes with no moveMachine* command in the firmware.
+    _JOB_ONLY = ("A", "B")
+
+    #: The galvo's own two axes. Not gantry axes: they address mirrors.
+    _GALVO = ("GX", "GY")
+
+    _JOB_ONLY_WHY = ("%s is the %s. The firmware moves it in work coordinates "
+                     "only (move%s), so it cannot be sent to a machine "
+                     "coordinate. Switch to the Job tab.")
+
+    _ROLE = {"A": "powder reservoir", "B": "recoater blade"}
 
     def __init__(self, conn, parent=None,
                  feed_provider=None):
         super().__init__(parent)
         self._conn = conn
         self._feed = feed_provider or (lambda: 800)
-        self._tab = "job"                       # "job" | "machine"
-        self._axes = ["X", "Y", "Z"]
+        self._tab = "job"                       # "job" | "machine" | "galvo"
         self.setModal(True)
         self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
 
         self._axis_boxes: list = []
         self._inputs: dict[str, QLineEdit] = {}
+        self._rows: dict[str, QWidget] = {}
+        self._axis_lbl: dict[str, QLabel] = {}
 
         self._card = rounded_dialog_card(self)
         self._v = QVBoxLayout(self._card)
@@ -844,8 +871,16 @@ class TypeCoordinatesDialog(QDialog):
         # Coordinate-system tab + per-axis inputs + Go
         self._tab_seg = self._make_tab()
         self._v.addWidget(self._tab_seg)
-        for axis in self._axes:
-            self._v.addLayout(self._make_axis_row(axis))
+        for axis in self._GANTRY + self._GALVO:
+            self._v.addWidget(self._make_axis_row(axis))
+
+        # Only shown on the galvo tab: parking the mirrors stops the sweep,
+        # and a user who does not know that would think the job broke.
+        self._note = lbl("Parks the mirrors and turns galvo streaming off.",
+                         sz=11, color=TXT2)
+        self._note.setWordWrap(True)
+        self._v.addWidget(self._note)
+
         self._v.addStretch()
         self._go = btn("go", bg=LIGHT, h=40, radius=8, bold=True)
         self._go.setCursor(Qt.PointingHandCursor)
@@ -855,8 +890,9 @@ class TypeCoordinatesDialog(QDialog):
 
         # Live position → field placeholders (disconnect on close).
         conn.position_changed.connect(self._refresh_placeholders)
+        conn.galvo_position_changed.connect(self._refresh_galvo_placeholders)
         self.finished.connect(lambda *_: self._teardown())
-        self._refresh_placeholders()
+        self._set_tab("job")
 
         bind(self, self._apply_scale)
 
@@ -869,17 +905,25 @@ class TypeCoordinatesDialog(QDialog):
         grp = QButtonGroup(seg); grp.setExclusive(True)
         self._tab_machine = QPushButton("Machine")
         self._tab_job = QPushButton("Job")
-        for b, tab in ((self._tab_machine, "machine"), (self._tab_job, "job")):
+        self._tab_galvo = QPushButton("Galvo")
+        self._tabs = (self._tab_machine, self._tab_job, self._tab_galvo)
+        self._tab_of = {"machine": self._tab_machine, "job": self._tab_job,
+                        "galvo": self._tab_galvo}
+        for b, tab in ((self._tab_machine, "machine"), (self._tab_job, "job"),
+                       (self._tab_galvo, "galvo")):
             b.setCheckable(True); b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(lambda _c=False, t=tab: self._set_tab(t))
             grp.addButton(b); h.addWidget(b, 1)
         self._tab_job.setChecked(True)          # job is the default (mobile parity)
         return seg
 
-    def _make_axis_row(self, axis: str) -> QHBoxLayout:
-        row = QHBoxLayout()
+    def _make_axis_row(self, axis: str) -> QWidget:
+        row_w = QWidget()
+        row = QHBoxLayout(row_w)
+        row.setContentsMargins(0, 0, 0, 0)
         al = lbl(axis, sz=14, bold=True)
-        al.setFixedWidth(px(16))
+        al.setFixedWidth(px(26 if len(axis) > 1 else 16))
+        self._axis_lbl[axis] = al
         row.addWidget(al)
         box = QFrame(); box.setObjectName("axisBox")
         bl = QHBoxLayout(box)
@@ -888,17 +932,45 @@ class TypeCoordinatesDialog(QDialog):
         inp.textChanged.connect(self._update_go)
         self._inputs[axis] = inp
         bl.addWidget(inp, 1)
-        unit = lbl("°" if axis == "A" else "mm", sz=12, color=TXT2)
+        # Every axis on this machine is linear: A is the powder reservoir and
+        # B the recoater blade, and the galvo field is addressed in mm too.
+        unit = lbl("mm", sz=12, color=TXT2)
         bl.addWidget(unit)
         self._axis_boxes.append((box, bl, inp, unit))
         row.addWidget(box, 1)
-        return row
+        self._rows[axis] = row_w
+        return row_w
 
     # ── behaviour ──────────────────────────────────────────────────────────────
 
+    def _visible_axes(self) -> tuple:
+        return self._GALVO if self._tab == "galvo" else self._GANTRY
+
     def _set_tab(self, tab: str) -> None:
         self._tab = tab
+        galvo = tab == "galvo"
+        # Clicking a chip checks it for us; being called directly (from
+        # __init__, or a test) does not, and a segment that disagrees with the
+        # fields below it is worse than no segment at all.
+        self._tab_of[tab].setChecked(True)
+        for axis in self._GANTRY + self._GALVO:
+            self._rows[axis].setVisible(axis in self._visible_axes())
+        for axis in self._JOB_ONLY:
+            usable = tab == "job"
+            self._inputs[axis].setEnabled(usable)
+            self._axis_lbl[axis].setStyleSheet(
+                "" if usable else f"color: {TXT3};")
+            self._rows[axis].setToolTip(
+                "" if usable else
+                self._JOB_ONLY_WHY % (axis, self._ROLE[axis], axis))
+            if not usable:
+                self._inputs[axis].clear()
+        self._note.setVisible(galvo)
+        self._go.setText("Park" if galvo else "Go")
         self._refresh_placeholders()
+        self._refresh_galvo_placeholders()
+        self._update_go()
+        self._apply_scale()
 
     @staticmethod
     def _parse(inp: QLineEdit):
@@ -911,22 +983,58 @@ class TypeCoordinatesDialog(QDialog):
             return None
 
     def _refresh_placeholders(self, *_):
+        if self._tab == "galvo":
+            return
         pos = self._conn.current_position()
         idx = 0 if self._tab == "job" else 1
-        for axis, inp in self._inputs.items():
+        for axis in self._GANTRY:
             key = self._AXIS_KEY[axis][idx]
-            inp.setPlaceholderText(f"{pos.get(key, 0.0):.2f}")
+            self._inputs[axis].setPlaceholderText(f"{pos.get(key, 0.0):.2f}")
+
+    def _refresh_galvo_placeholders(self, *_):
+        gx, gy = self._conn.galvo_position()
+        self._inputs["GX"].setPlaceholderText(f"{gx:.2f}")
+        self._inputs["GY"].setPlaceholderText(f"{gy:.2f}")
+
+    def _galvo_values(self):
+        """The typed (x, y), or None when the pair is unusable.
+
+        CPU-C requires BOTH axes and refuses anything outside the field rather
+        than clamping it, so the check happens here as well: a Park button that
+        sends a doomed command and reports nothing is worse than one that will
+        not light up."""
+        gx = self._parse(self._inputs["GX"])
+        gy = self._parse(self._inputs["GY"])
+        if gx is None or gy is None:
+            return None
+        if not (0.0 <= gx <= GALVO_FIELD_MM and 0.0 <= gy <= GALVO_FIELD_MM):
+            return None
+        return gx, gy
 
     def _update_go(self, *_):
-        self._go.setEnabled(
-            any(self._parse(inp) is not None for inp in self._inputs.values()))
+        if self._tab == "galvo":
+            self._go.setEnabled(self._galvo_values() is not None)
+            return
+        self._go.setEnabled(any(
+            self._parse(self._inputs[a]) is not None
+            for a in self._GANTRY if self._inputs[a].isEnabled()))
 
     def _on_go(self) -> None:
+        if self._tab == "galvo":
+            pair = self._galvo_values()
+            if pair is None:
+                return
+            self._conn.set_galvo_position(*pair)
+            self.accept()
+            return
+
         feed = self._feed()
-        vals = {a: self._parse(inp) for a, inp in self._inputs.items()}
+        job = self._tab == "job"
+        vals = {a: (self._parse(self._inputs[a])
+                    if self._inputs[a].isEnabled() else None)
+                for a in self._GANTRY}
         if not any(v is not None for v in vals.values()):
             return
-        job = self._tab == "job"
         # Combined move (mobile parity): unspecified axes hold their current
         # value in the selected coordinate system.
         pos = self._conn.current_position()
@@ -938,19 +1046,33 @@ class TypeCoordinatesDialog(QDialog):
                 v if v is not None else pos[self._AXIS_KEY[a][idx]], 4)
         self._conn.cmd("moveXYZ" if job else "moveMachineXYZ",
                        **xyz, feedRate=feed)
+        # A and B have no combined command, so they follow as their own queued
+        # lines. GRBL runs them in order, which is what a reservoir step and a
+        # recoater pass want anyway -- they are not meant to be interpolated
+        # with the gantry.
+        for a in self._JOB_ONLY:
+            v = vals.get(a)
+            if v is not None:
+                self._conn.cmd("move" + a, **{a.lower(): round(v, 4)},
+                               feedRate=feed)
         self.accept()
 
     def _teardown(self) -> None:
-        try:
-            self._conn.position_changed.disconnect(self._refresh_placeholders)
-        except (TypeError, RuntimeError):
-            pass
+        for sig, slot in ((self._conn.position_changed,
+                           self._refresh_placeholders),
+                          (self._conn.galvo_position_changed,
+                           self._refresh_galvo_placeholders)):
+            try:
+                sig.disconnect(slot)
+            except (TypeError, RuntimeError):
+                pass
 
     # ── styling ────────────────────────────────────────────────────────────────
 
     def _apply_scale(self, *_):
-        rows = len(self._axes)
-        self.setFixedSize(px(360), px(196 + rows * 52))
+        rows = len(self._visible_axes())
+        extra = px(26) if self._tab == "galvo" else 0
+        self.setFixedSize(px(360), px(196 + rows * 52) + extra)
         self._card.setStyleSheet(
             f"#dialogCard {{ background: {WHITE}; border-radius: {px(14)}px; }}")
         self._v.setContentsMargins(px(24), px(20), px(24), px(20))
@@ -965,7 +1087,7 @@ class TypeCoordinatesDialog(QDialog):
         self._tab_seg.setStyleSheet(
             f"#tabSeg {{ background: {LIGHT}; border: 1px solid {BORDER}; "
             f"border-radius: {px(10)}px; }}")
-        for b in (self._tab_machine, self._tab_job):
+        for b in self._tabs:
             b.setFixedHeight(px(30))
             b.setStyleSheet(f"""
                 QPushButton {{ background: transparent; border: none;
@@ -984,7 +1106,8 @@ class TypeCoordinatesDialog(QDialog):
             bl.setSpacing(px(6))
             inp.setStyleSheet(
                 f"QLineEdit {{ background: transparent; border: none; "
-                f"font-size: {fs(14)}px; color: {TXT}; }}")
+                f"font-size: {fs(14)}px; color: {TXT}; }}"
+                f"QLineEdit:disabled {{ color: {TXT2}; }}")
         self._go.setFixedHeight(px(40))
 
 
