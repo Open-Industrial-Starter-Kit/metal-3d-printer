@@ -18,7 +18,6 @@
 #define DEFAULT_DEBUGGING_MACRO_BUFFER 0
 #define DEFAULT_DEBUGGING_SD_CARD 1
 #define DEFAULT_DEBUGGING_JSON 1
-#define DEFAULT_DEBUGGING_NETWORK 1
 #define DEFAULT_DEBUGGING_EEPROM 1
 #define DEFAULT_DEBUGGING_JOB 0
 #define DEFAULT_BENCHMARKING 0
@@ -247,12 +246,57 @@ typedef struct {
 #define EEPROM_SIZE 2048
 
 //NETWORK
-// This machine has no radio. The network transport is the W5500 Ethernet
-// controller on SPI0, which is not implemented yet.
+// This machine has no radio. The network transport is a WIZnet W5500 on SPI0.
+// Every line reaches it through a 0 ohm link, all of them populated on the
+// boards in hand, read off sheets 1 and 3 of MetalPrinter_V2_Schematic.pdf:
 //
-// runtime: every EEPROM region is addressed as a running sum that starts with
-// block and invalidate what is already stored on a board. It is the natural
-// place for the Ethernet settings (DHCP, static IP, port) when those land.
+//   W5500       link   CPU-B net     GPIO
+//   Eth_MOSI    R3     SPI0_TX_B     19
+//   Eth_MISO    R4     SPI0_RX_B     16
+//   Eth_SCLK    R5     SPI0_SCK_B    18
+//   Eth_CSN     R7     SPI0_CS_B     17
+//   Eth_INTN    R8     GPIO21_B      21
+//   Eth_RSTn    R9     GPIO20_B      20
+//
+// That is the WIZnet W5500-EVB-Pico pinout, which is why the core's own
+// driver takes it as Wiznet5500lwIP(17, SPI, 21) with nothing remapped.
+// The SD card is on SPI1, so the two buses never contend.
+#define ETHERNET_MISO_PIN 16
+#define ETHERNET_CS_PIN 17
+#define ETHERNET_SCK_PIN 18
+#define ETHERNET_MOSI_PIN 19
+#define ETHERNET_RST_PIN 20
+#define ETHERNET_INT_PIN 21
+// W5500 datasheet 5.5.1: RSTn must be held low for at least 500 us, and the
+// internal PLL needs about 1 ms after release before the chip answers on SPI.
+#define ETHERNET_RESET_LOW_US 600
+#define ETHERNET_RESET_SETTLE_MS 2
+// The W5500 is specified to 80 MHz on SPI; 20 MHz is far inside that and
+// matches the order of the SD card's 18 MHz on the other bus.
+#define ETHERNET_SPI_MHZ 20
+// Presence check. VERSIONR sits at 0x0039 in the common register block and the
+// silicon hardwires it to 0x04, so it is the one register whose value cannot
+// be anything else. The control byte selects that block, a read, and variable
+// length mode, which is what the driver itself uses.
+#define ETHERNET_VERSION_REGISTER 0x39
+// PHYCFGR, 0x002E in the same block. Bit 0 LNK, bit 1 SPD, bit 2 DPX,
+// bits 5-3 OPMDC, bit 6 OPMD, bit 7 RST. Out of reset it reads OPMDC 111,
+// "all capable, auto-negotiation enabled", which is what this board wants;
+// 110 would be power-down, and that is worth being able to see.
+#define ETHERNET_PHY_CONFIG_REGISTER 0x2E
+#define ETHERNET_VERSION_CONTROL_BYTE 0x00
+#define ETHERNET_VERSION_EXPECTED 0x04
+// INTn is open drain and idles high. Its only pull-up is R123, 4.7K, and that
+// resistor sits on 3V3E -- the Ethernet rail, gated by the P2 jumper. So the
+// pin reads the state of that rail before anything has been asked to raise an
+// interrupt, which is what initEthernet() uses it for.
+#define ETHERNET_INTERRUPT_SETTLE_MS 2
+// Link-up phase only: the interface takes its address by DHCP and nothing
+// listens on it yet. When a static address and a port become settings they
+// belong in EEPROM -- but note that every EEPROM region is addressed as a
+// running sum of the ones before it, so a new block has to be appended at
+// the end or everything already stored on a board shifts and is invalidated.
+#define ETHERNET_DHCP true
 #define NETWORK_CHECK_DELAY 100
 
 

@@ -355,6 +355,7 @@ enum JsonValueGetType {
   GET_JOB_HISTORY,
   GET_JOB_COUNT,
   GET_SPINDLE_TYPE,
+  GET_NETWORK_STATUS,
   UNKNOWN_JSON_GET_TYPE
 };
 
@@ -394,6 +395,7 @@ enum JsonValueGetType {
 #define JSON_VALUE_GET_JOB_HISTORY_STR "getJobHistory"
 #define JSON_VALUE_GET_JOB_COUNT_STR "getJobCount"
 #define JSON_VALUE_GET_SPINDLE_TYPE_STR "getSpindleType"
+#define JSON_VALUE_GET_NETWORK_STATUS_STR "getNetworkStatus"
 
 //values for JSON_KEY_SET_TYPE
 enum JsonValueSetType {
@@ -469,6 +471,22 @@ enum JsonValueSetType {
 #define JSON_KEY_SPINDLE_OVERRIDE_STR "spindleOverride"
 #define JSON_KEY_ELECTRICAL_CURRENT_MA_STR "electricalCurrentmA"
 #define JSON_KEY_LASER_SENSOR_ENABLED_STR "laserSensorEnabled"
+// getNetworkStatus. ethernetStarted is the W5500 answering on SPI0 and lwIP
+// taking the interface; linkUp is the PHY seeing a cable; hasAddress is DHCP
+// having finished. All three are separate on purpose, because each fails for
+// a different reason and the bring-up needs to tell them apart.
+#define JSON_KEY_ETHERNET_STARTED_STR "ethernetStarted"
+#define JSON_KEY_ETHERNET_LINK_UP_STR "linkUp"
+#define JSON_KEY_ETHERNET_PHY_CONFIG_STR "phyConfig"
+#define JSON_KEY_ETHERNET_HAS_ADDRESS_STR "hasAddress"
+#define JSON_KEY_ETHERNET_DHCP_STR "dhcp"
+#define JSON_KEY_ETHERNET_IP_STR "ipAddress"
+#define JSON_KEY_ETHERNET_SUBNET_MASK_STR "subnetMask"
+#define JSON_KEY_ETHERNET_GATEWAY_STR "gateway"
+#define JSON_KEY_ETHERNET_DNS_STR "dns"
+#define JSON_KEY_ETHERNET_MAC_STR "macAddress"
+#define JSON_KEY_ETHERNET_PACKETS_RECEIVED_STR "packetsReceived"
+#define JSON_KEY_ETHERNET_PACKETS_SENT_STR "packetsSent"
 #define JSON_KEY_SD_CARD_CONNECTED_STR "sdCardConnected"
 #define JSON_KEY_HOMED_SINCE_POWER_ON_STR "homedSincePowerOn"
 #define JSON_KEY_FILE_LIST_STR "fileList"

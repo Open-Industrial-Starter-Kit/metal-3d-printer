@@ -2465,6 +2465,63 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 - When a new `probeLaserMaterialBounds` starts, the previous stored center is cleared immediately.
 - `materialCenterValid` is `false` until the current detection finishes successfully.
 
+### 7.33 `getNetworkStatus`
+
+**Request:**
+```json
+{"type":"get","getType":"getNetworkStatus"}
+```
+
+**Response example (address taken):**
+```json
+{"result":"success","ethernetStarted":true,"linkUp":true,"hasAddress":true,"dhcp":true,
+ "ipAddress":"192.168.1.57","subnetMask":"255.255.255.0","gateway":"192.168.1.1",
+ "dns":"192.168.1.1","macAddress":"02:65:35:A4:8D:02",
+ "packetsReceived":42,"packetsSent":7,"phyConfig":191}
+```
+
+**Response example (no cable):**
+```json
+{"result":"success","ethernetStarted":true,"linkUp":false,"hasAddress":false,"dhcp":true,
+ "ipAddress":"0.0.0.0","subnetMask":"0.0.0.0","gateway":"0.0.0.0","dns":"0.0.0.0",
+ "macAddress":"02:65:35:A4:8D:02","packetsReceived":0,"packetsSent":4,"phyConfig":186}
+```
+
+**Notes:**
+- **Never fails.** "The W5500 did not answer" is a reportable state, not a bad request, so
+  the result is always `success` and the flags carry the news.
+- The three flags separate the three ways this can be not-working, and they fail for
+  different reasons, so read them in order:
+  - `ethernetStarted` — the W5500 passed both start-up guards and lwIP took the interface.
+    False means `INTn` read LOW (so `3V3E` has no supply behind R123 — look at the **P2**
+    jumper first), or `VERSIONR` did not read 0x04 (the chip, the bus, or one of the six
+    0 Ω links). It never means "the network is down".
+  - `linkUp` — the PHY sees a cable and a partner. False with `ethernetStarted` true is
+    an unplugged lead or a dead switch port.
+  - `hasAddress` — DHCP has finished. False with `linkUp` true means no DHCP server
+    answered; watch `packetsSent` climb on the retry backoff while `packetsReceived`
+    stays at 0.
+- Addresses read `0.0.0.0` until DHCP completes. They are never omitted, so a client can
+  compare them like any other address.
+- `macAddress` is locally administered (`02:…`) and derived from the RP2350's unique board
+  ID, so a machine keeps one address, and one DHCP lease, across reflashes, and two boards
+  on the same network cannot collide.
+- `packetsReceived` / `packetsSent` are lwIP's counters. They are the quickest way to tell
+  a silent link from a live one while nothing yet listens on the address.
+- `phyConfig` is the W5500's `PHYCFGR` register, raw, because it separates faults that
+  `linkUp` alone cannot. Bit 0 `LNK`, bit 1 `SPD` (1 = 100 Mbps), bit 2 `DPX` (1 = full),
+  bits 5-3 `OPMDC`, bit 6 `OPMD`, bit 7 `RST`. A working link reads **191** (`0xBF`):
+  OPMDC 111 "all capable, auto-negotiation enabled", full duplex, 100 Mbps, link up.
+  **186** (`0xBA`) is the same chip with no partner on the wire — note that `SPD` still
+  reads 1 there, because it is the reset default and not a link indication. That is also
+  all the board's **D49** shows, so D49 is not a link LED; the link LED is the magjack's
+  **yellow** one.
+  - The core keeps its own `getPHYCFGR()` private, so this is read straight off SPI under
+    the library's lwIP lock, the same one the TX path and the IRQ callback take.
+- **Nothing listens on this address yet.** This is phase 3 link-up only: `sendJsonResponse()`
+  still has a USB branch and no network branch, so the interface coming up cannot change how
+  any other command behaves.
+
 ## 8. File chunk upload API
 
 File chunks are sent as a JSON line with key "fcl" (USB serial and WebSocket).
@@ -2698,9 +2755,11 @@ for USB serial, but it was never enabled and has been deleted.
 
 > **Not available on Control Board V2.** This section describes the ESP32-C3 WiFi
 > co-processor used by the Piccola CNC. This board has no radio of any kind — networking
-> is a wired W5500 Ethernet controller on CPU-B's SPI0, which is not yet ported. The
-> section is kept for reference because parts of the websocket plumbing still exist in the
-> firmware, but none of it has a transport underneath it today.
+> is a wired W5500 Ethernet controller on CPU-B's SPI0. That controller now comes up at
+> boot and takes an address by DHCP (see 7.33 `getNetworkStatus`), but **nothing listens
+> on it**: `sendJsonResponse()` still has only the USB branch. The section is kept for
+> reference because parts of the websocket plumbing still exist in the firmware, and
+> because the receive path described here is the shape the Ethernet one will take.
 
 ### 12.1 Overview
 

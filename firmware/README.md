@@ -23,7 +23,7 @@ The hardware these firmwares target is documented in **[../pcb](../pcb)**.
 | Folder | CPU | Toolchain | State |
 | --- | --- | --- | --- |
 | **[CPU-A](CPU-A)** | CPU-A, motion | Pico SDK, CMake | grblHAL, 5 axes, building for the RP2350B |
-| **[CPU-B](CPU-B)** | CPU-B, main controller | PlatformIO, Arduino-Pico | builds for this board; Ethernet still to do |
+| **[CPU-B](CPU-B)** | CPU-B, main controller | PlatformIO, Arduino-Pico | builds for this board; Ethernet links up, no transport on it yet |
 | **[CPU-C](CPU-C)** | CPU-C, galvo and fiber laser | Pico SDK, PIO | XY2-100 PIO programs; rest *in preparation* |
 | **[test](test)** | - | PlatformIO / Pico SDK | small bring-up firmwares, one subsystem each |
 
@@ -99,8 +99,8 @@ belongs to another function.
 | Phase | Scope | State |
 | --- | --- | --- |
 | 1 | Strip to this board: no WiFi, no ESP32-C3, no hardware this machine does not have | done |
-| 2 | SD card on SPI1 | pins done, untested on hardware |
-| 3 | W5500 Ethernet as the network transport | not started |
+| 2 | SD card on SPI1 | working on hardware |
+| 3 | W5500 Ethernet as the network transport | link and DHCP proven on hardware; nothing listens on the address yet |
 
 #### What phase 1 changed
 
@@ -121,6 +121,79 @@ belongs to another function.
 Every pin the firmware declares has been cross-checked against the CPU-B
 netlist of the schematic: 23 pins, no conflicts.
 
+#### What phase 3 has so far
+
+The W5500 comes up at boot, negotiates and takes an address. Nothing listens on it yet:
+`sendJsonResponse()` still has only its USB branch, so the interface coming up cannot
+change how any command behaves. `getNetworkStatus` reports what the hardware is doing.
+
+Proven on hardware 2026-12-08: `linkUp` true, `phyConfig` **0xBF** — auto-negotiated to
+100BASE-TX full duplex — and DHCP completed against a Windows ICS host
+(`192.168.137.x/24`), with lwIP's receive counter climbing into the hundreds.
+
+Wiring, read off sheets 1 and 3 of the schematic and confirmed by the chip answering.
+Every line goes through a 0 Ω link, all populated:
+
+| W5500 | link | CPU-B net | GPIO |
+| --- | --- | --- | --- |
+| `Eth_MOSI` | R3 | `SPI0_TX_B` | 19 |
+| `Eth_MISO` | R4 | `SPI0_RX_B` | 16 |
+| `Eth_SCLK` | R5 | `SPI0_SCK_B` | 18 |
+| `Eth_CSN` | R7 | `SPI0_CS_B` | 17 |
+| `Eth_INTN` | R8 | `GPIO21_B` | 21 |
+| `Eth_RSTn` | R9 | `GPIO20_B` | 20 |
+
+That is the WIZnet W5500-EVB-Pico pinout, so the core's driver takes it unmodified. The
+stack is `lwIP_w5500`, which ships with the pinned Arduino-Pico core and is BSD-3-Clause,
+so it adds no dependency and no licence problem. The MAC is locally administered and
+derived from the RP2350's unique board ID, so a machine keeps one DHCP lease across
+reflashes.
+
+**One bug in the core had to be worked around, and it is worth knowing about.** In
+interrupt mode lwIP's timers never advance on their own. `LwipIntfDev::begin()` installs
+the background packet handler only when no IRQ pin is given, and the 20 ms pump in
+`LwipEthernet.cpp` calls `sys_check_timeouts()` from *inside* its loop over that same
+handler list. Give it an IRQ pin and the list is empty, the loop body never runs, and the
+timers only tick when a packet interrupt arrives. On a quiet link nothing arrives: the
+DHCP `DISCOVER` went out once and was never retransmitted — measured here as
+`packetsSent` frozen at 1 with no address for 28 s. `serviceEthernet()` in the main loop
+drives `sys_check_timeouts()` every `NETWORK_CHECK_DELAY` (100 ms) under the library's own
+lock, and the retry backoff then runs normally (1 → 2 → 3 → 4 packets at roughly 3, 6, 10
+and 20 s).
+
+Polled mode — leaving the IRQ pin out so the handler *is* installed — would fix the timers
+without that call, and it hung this firmware at boot both times it was tried, once inside
+`begin()` and once shortly after it returned true. **Do not read that as a core bug.** Both
+attempts were made while `3V3E` was unpowered, with the W5500 answering SPI only
+parasitically through its ESD diodes, which is exactly the state a polled driver would be
+expected to spin in — `Wiznet5500::end()`, for one, waits on `getSn_SR()` with no bound. It
+has not been retried since the rail came up. The interrupt path plus one call works, so
+`ETHERNET_INT_PIN` stays wired and used.
+
+#### The W5500 start-up guard, and why it is not optional
+
+`initEthernet()` refuses to hand the chip to the driver until two things hold, and both
+exist because of a fault that cost a day:
+
+1. **`INTn` (GP21) must read HIGH.** Nothing has enabled an interrupt source at that point
+   — `SIMR` is 0 out of reset — so the pin can only be low if its pull-up, R123, has no
+   supply behind it. That means `3V3E` is down.
+2. **`VERSIONR` must read 0x04.** Read on raw SPI, before the driver is involved.
+
+On either failure the function returns false and releases `Eth_RSTn` to input, so CPU-B
+stops driving a push-pull high into a rail that may not be there.
+
+The rail on this board is gated by **`P2`, a two-pin jumper**, and it shipped unfitted. The
+consequence was not a slow network, it was a dead supervisor: the driver attaches to `INTn`
+as a LOW *level* interrupt, so a pin held low by a dead rail re-enters the handler forever
+and `loop()` never runs again. CPU-B enumerated over USB and then said nothing, and the only
+way back was BOOTSEL. CPU-B is this machine's supervisor; it must boot and answer whether or
+not there is a network.
+
+Note that `ethernetStarted` true does **not** prove the rail is up on its own — an
+unpowered W5500 still answers `VERSIONR` through its ESD diodes. The `INTn` check is what
+makes the pair of them mean something.
+
 #### Naming
 
 The firmware carries no references to the machine it came from. The sketch is
@@ -136,9 +209,13 @@ the `enableESP32Passthrough`, `disableESP32Passthrough` and
 `getEsp32PassthroughStatus` commands are gone, and `setDebuggingESP32` is now
 `setDebuggingNetwork`.
 
-`NetworkSettings` itself is kept even though nothing reads it at runtime. Every
-EEPROM region is addressed as a running sum that starts with its size, so
-removing it would move every other settings block.
+There is no `NetworkSettings` struct in the firmware and no `setDebuggingNetwork`
+command; earlier versions of this README claimed both. What survived the WiFi removal is
+the `INPUT_SOURCE_NETWORK` enum, `TimerUtil::networkCheckTimer()` and the neutral naming.
+When a static address and a listening port become settings they will need an EEPROM
+block, and that block has to be **appended at the end**: every region is addressed as a
+running sum of the ones before it, so inserting one shifts and invalidates everything
+already stored on a board.
 
 #### What is still a CNC router
 

@@ -26,6 +26,9 @@
 #include <pico/unique_id.h>
 #include <Wire.h>
 #include <Adafruit_INA219.h>
+#include <SPI.h>
+#include <W5500lwIP.h>
+#include <lwip/timeouts.h>
 #include <ModbusMaster.h>
 #include "macros/JobMacros.h"
 #include "macros/RotaryMacros.h"
@@ -350,6 +353,36 @@ JsonUtil jsonUtil;
 EEPROMManager eepromManager;
 Adafruit_INA219 currentSensor(CURRENT_SENSOR_I2C_ADDRESS);
 
+// W5500 Ethernet on SPI0, interrupt driven on ETHERNET_INT_PIN (GP21).
+//
+// This core has a bug that bites either way round, so both halves of the
+// arrangement below are deliberate and measured on this board.
+//
+// 1. In interrupt mode lwIP's timers never run on their own. begin() installs
+//    the background packet handler ONLY when no IRQ pin is given:
+//        if (_intrPin < 0) _phID = __addEthernetPacketHandler(...);
+//    and the 20 ms pump in LwipEthernet.cpp calls sys_check_timeouts() from
+//    INSIDE its loop over that same list:
+//        for (auto handlePacket : _handlePacketList) {
+//            handlePacket.second();
+//            sys_check_timeouts();
+//        }
+//    With an IRQ pin the list is empty, so the loop body never runs and the
+//    timers only advance when a packet interrupt arrives. On a quiet link
+//    nothing arrives: measured here as the DHCP DISCOVER going out once,
+//    packetsSent stuck at 1, and no address for 28 s. serviceEthernet() in
+//    the main loop drives sys_check_timeouts() instead, under the library's
+//    own lock, which is the whole of the fix.
+//
+// 2. Polled mode (leaving the IRQ pin out, so the handler IS installed) fixes
+//    the timers but hangs this firmware at boot -- twice out of two, once
+//    inside begin() and once shortly after it returned true. That is in the
+//    core's async-context pump, not in anything here, and it is not worth
+//    chasing when the interrupt path plus one call does the job.
+Wiznet5500lwIP eth(ETHERNET_CS_PIN, SPI, ETHERNET_INT_PIN);
+bool isEthernetStarted = false;
+uint8_t ethernetMacAddress[6] = {0};
+
 
 
 
@@ -496,6 +529,183 @@ bool renameHashSidecarIfPresent(const char* oldFilename, const char* newFilename
 
 }
 
+////////////ETHERNET/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Phase 3 of the port to the Control Board V2, link-up only: bring the W5500
+// out of reset, hand the interface to lwIP and let DHCP run. Nothing listens
+// on the address yet -- sendJsonResponse() still has only the USB branch --
+// so this cannot change how any command behaves. It is here to prove the
+// hardware and to give getNetworkStatus something true to report.
+//
+// begin() does not block. It starts the DHCP exchange and returns, so a board
+// with no cable in it boots exactly as fast as one on a live network, and a
+// board with no W5500 answering boots too -- it just reports false.
+// IPAddress::toString() renders an address that is not set as "(IP unset)".
+// That reads well in a log and badly in an API, so an unset address leaves
+// here as 0.0.0.0 and a client can compare it like any other address.
+static void formatEthernetAddress(IPAddress address, char *out, size_t outSize) {
+
+  if (!address.isSet()) {
+    snprintf(out, outSize, "0.0.0.0");
+    return;
+  }
+
+  address.toString().toCharArray(out, outSize);
+
+}
+
+// Reads VERSIONR straight off the bus, before the driver is allowed anywhere
+// near the chip. A W5500 that is present and clocked answers 0x04; a bus with
+// nothing on it reads 0x00 or 0xFF.
+//
+// This proves the SPI path answers. It does not prove the 3V3E rail is up: an
+// unpowered W5500 still parasitically answers through the ESD diodes on SCLK,
+// MOSI and CS while its analogue PHY stays dead, which is why initEthernet()
+// checks INTn as well and does not trust this reading on its own.
+uint8_t readEthernetCommonRegister(uint8_t registerAddress) {
+
+  pinMode(ETHERNET_CS_PIN, OUTPUT);
+  digitalWrite(ETHERNET_CS_PIN, HIGH);
+
+  SPI.beginTransaction(SPISettings(ETHERNET_SPI_MHZ * 1000000UL, MSBFIRST, SPI_MODE0));
+  digitalWrite(ETHERNET_CS_PIN, LOW);
+  SPI.transfer(0x00);                            //address, high byte
+  SPI.transfer(registerAddress);                 //address, low byte
+  SPI.transfer(ETHERNET_VERSION_CONTROL_BYTE);   //common block, read, variable length
+  uint8_t registerValue = SPI.transfer(0x00);
+  digitalWrite(ETHERNET_CS_PIN, HIGH);
+  SPI.endTransaction();
+
+  return registerValue;
+
+}
+
+uint8_t readEthernetVersion() {
+
+  return readEthernetCommonRegister(ETHERNET_VERSION_REGISTER);
+
+}
+
+// PHYCFGR, read the same raw way because the core's driver keeps its own
+// accessor private. Once the interface is running the driver's interrupt
+// handler shares this bus, so the read is taken under the library's lock --
+// the same one serviceEthernet() and the TX path take -- and never alongside
+// a transfer of its own.
+//
+// Worth having because linkUp alone cannot tell "nothing is plugged in" from
+// "the PHY was never asked to negotiate": this byte carries OPMDC as well as
+// LNK, so it separates them.
+uint8_t readEthernetPhyConfig() {
+
+  if (!isEthernetStarted)
+    return 0;
+
+  ethernet_arch_lwip_begin();
+  uint8_t phyConfig = readEthernetCommonRegister(ETHERNET_PHY_CONFIG_REGISTER);
+  ethernet_arch_lwip_end();
+
+  return phyConfig;
+
+}
+
+// Hands Eth_RSTn back to R122 so CPU-B stops driving a push-pull high into a
+// rail that may not be there. Called on every path that gives up on the
+// W5500: with the pin left an output, the MCU trickles current into the dead
+// side of P2 through the chip's own ESD diode for as long as the board runs.
+void releaseEthernetReset() {
+
+  pinMode(ETHERNET_RST_PIN, INPUT);
+
+}
+
+bool initEthernet() {
+
+  // A locally administered unicast MAC derived from the RP2350's unique board
+  // ID, so a machine keeps one address, and one DHCP lease, across reflashes,
+  // and two boards on the same network can never collide. Without this the
+  // core invents a MAC of its own, which is fine for a lab but not for a
+  // machine someone has given a fixed lease to.
+  pico_unique_board_id_t ethernetBoardId;
+  pico_get_unique_board_id(&ethernetBoardId);
+  ethernetMacAddress[0] = 0x02;  // locally administered, unicast
+  for (uint8_t i = 1; i < 6; i++)
+    ethernetMacAddress[i] = ethernetBoardId.id[PICO_UNIQUE_BOARD_ID_SIZE_BYTES - 6 + i];
+
+  // Hardware reset over Eth_RSTn. The W5500 answers nothing on SPI until its
+  // PLL has locked, so both waits matter; skipping them reads back zeroes and
+  // looks exactly like a missing chip.
+  pinMode(ETHERNET_RST_PIN, OUTPUT);
+  digitalWrite(ETHERNET_RST_PIN, LOW);
+  delayMicroseconds(ETHERNET_RESET_LOW_US);
+  digitalWrite(ETHERNET_RST_PIN, HIGH);
+  delay(ETHERNET_RESET_SETTLE_MS);
+
+  // Rail check, and the reason the rest of this function is guarded at all.
+  // Nothing has enabled an interrupt source yet -- SIMR is 0 out of reset --
+  // so INTn can only be low if its pull-up has no supply behind it, which
+  // means 3V3E is down and P2 is not fitted.
+  //
+  // Starting anyway is not a slow network, it is a dead supervisor: the
+  // driver attaches to INTn as a LOW *level* interrupt, so a pin held low
+  // re-enters the handler forever and loop() never runs again. CPU-B stops
+  // answering USB, the host sees a board that enumerates and then says
+  // nothing, and the only way back is BOOTSEL. An unfitted P2 did exactly
+  // this to the first board. CPU-B is the supervisor; it boots and answers
+  // whether or not there is a network.
+  pinMode(ETHERNET_INT_PIN, INPUT);
+  delay(ETHERNET_INTERRUPT_SETTLE_MS);
+  if (digitalRead(ETHERNET_INT_PIN) == LOW) {
+    releaseEthernetReset();
+    return false;
+  }
+
+  // SPI0 carries nothing else on this board, but the pins still have to be
+  // named: the core's defaults are not this board's.
+  SPI.setRX(ETHERNET_MISO_PIN);
+  SPI.setCS(ETHERNET_CS_PIN);
+  SPI.setSCK(ETHERNET_SCK_PIN);
+  SPI.setTX(ETHERNET_MOSI_PIN);
+  SPI.begin();
+
+  if (readEthernetVersion() != ETHERNET_VERSION_EXPECTED) {
+    releaseEthernetReset();
+    return false;
+  }
+
+  eth.setSPISpeed(ETHERNET_SPI_MHZ);
+
+  // False means the W5500 did not answer at all, which is the one failure
+  // worth separating: an unplugged cable still starts the interface.
+  isEthernetStarted = eth.begin(ethernetMacAddress);
+  if (!isEthernetStarted)
+    releaseEthernetReset();
+
+  return isEthernetStarted;
+
+}
+
+// lwIP's timers -- DHCP retransmits and renewals, ARP ageing, TCP -- are not
+// driven by anything else in interrupt mode; see the note on the eth object.
+// NETWORK_CHECK_DELAY is 100 ms, which is far finer than any lwIP timeout
+// needs, and the call is cheap when nothing has expired. The lock is the
+// library's own, the same one its TX path and its IRQ callback take, so this
+// can never run alongside either.
+void serviceEthernet() {
+
+  if (!isEthernetStarted)
+    return;
+
+  if (!timerUtil.networkCheckTimer())
+    return;
+
+  ethernet_arch_lwip_begin();
+  sys_check_timeouts();
+  ethernet_arch_lwip_end();
+
+}
+
+////////////SETUP////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void setup() {
 
   delay(START_DELAY); //this delay is needed to allow other devices of the PCB to boot correctly
@@ -633,6 +843,13 @@ void setup() {
     serialManager.USBSerialPrintln(sdCardConnectedAtBoot ? "SD card connected" : "SD card connection failed");
   }
 
+  //Ethernet: W5500 on SPI0. Link-up only, nothing listens on the address yet.
+  bool ethernetStartedAtBoot = initEthernet();
+  if(debuggingSettings.debuggingBase) {
+    serialManager.USBSerialPrint(FROM_CPUB);
+    serialManager.USBSerialPrintln(ethernetStartedAtBoot ? "W5500 started, DHCP requested" : "W5500 did not answer");
+  }
+
   // Load the persisted usage meter (hidden SD file) so it resumes from its last value.
   loadMachineUsage();
 
@@ -650,6 +867,8 @@ void setup() {
 ////////////MAIN LOOP////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void loop() {
+
+  serviceEthernet();
 
   if (debuggingSettings.benchmarking)
     benchmark.setStartTime(millis());
@@ -7373,6 +7592,52 @@ void handleJsonGet(){
       clearResponseJsonBuffer();
       responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_SUCCESS_STR;
       responseJsonBuffer[JSON_KEY_SPINDLE_OVERRIDE_STR] = spindleOverride;
+      serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
+      sendJsonResponse();
+
+    }
+
+    break;
+
+  case GET_NETWORK_STATUS:
+
+    if(jsonSettings.enableJsonResponse) {
+
+      clearResponseJsonBuffer();
+      responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_SUCCESS_STR;
+
+      // Never a failure: "the W5500 did not answer" is a reportable state,
+      // not an error in the request. The three flags separate the three ways
+      // this can be not-working, and the address fields read 0.0.0.0 until
+      // DHCP finishes rather than being left out.
+      responseJsonBuffer[JSON_KEY_ETHERNET_STARTED_STR] = isEthernetStarted;
+      responseJsonBuffer[JSON_KEY_ETHERNET_LINK_UP_STR] = (eth.linkStatus() == LinkON);
+      responseJsonBuffer[JSON_KEY_ETHERNET_PHY_CONFIG_STR] = readEthernetPhyConfig();
+      responseJsonBuffer[JSON_KEY_ETHERNET_HAS_ADDRESS_STR] = isEthernetStarted && eth.connected();
+      responseJsonBuffer[JSON_KEY_ETHERNET_DHCP_STR] = ETHERNET_DHCP;
+
+      char networkTextBuffer[18];
+
+      formatEthernetAddress(eth.localIP(), networkTextBuffer, sizeof(networkTextBuffer));
+      responseJsonBuffer[JSON_KEY_ETHERNET_IP_STR] = networkTextBuffer;
+      formatEthernetAddress(eth.subnetMask(), networkTextBuffer, sizeof(networkTextBuffer));
+      responseJsonBuffer[JSON_KEY_ETHERNET_SUBNET_MASK_STR] = networkTextBuffer;
+      formatEthernetAddress(eth.gatewayIP(), networkTextBuffer, sizeof(networkTextBuffer));
+      responseJsonBuffer[JSON_KEY_ETHERNET_GATEWAY_STR] = networkTextBuffer;
+      formatEthernetAddress(eth.dnsIP(), networkTextBuffer, sizeof(networkTextBuffer));
+      responseJsonBuffer[JSON_KEY_ETHERNET_DNS_STR] = networkTextBuffer;
+
+      char macTextBuffer[18];
+      snprintf(macTextBuffer, sizeof(macTextBuffer), "%02X:%02X:%02X:%02X:%02X:%02X",
+               ethernetMacAddress[0], ethernetMacAddress[1], ethernetMacAddress[2],
+               ethernetMacAddress[3], ethernetMacAddress[4], ethernetMacAddress[5]);
+      responseJsonBuffer[JSON_KEY_ETHERNET_MAC_STR] = macTextBuffer;
+
+      // Counters, so a bring-up can tell a silent link from a live one even
+      // before anything listens on the address.
+      responseJsonBuffer[JSON_KEY_ETHERNET_PACKETS_RECEIVED_STR] = eth.packetsReceived();
+      responseJsonBuffer[JSON_KEY_ETHERNET_PACKETS_SENT_STR] = eth.packetsSent();
+
       serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
       sendJsonResponse();
 

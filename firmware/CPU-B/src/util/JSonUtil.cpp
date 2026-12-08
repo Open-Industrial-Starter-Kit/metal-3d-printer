@@ -214,6 +214,8 @@ JsonValueGetType JsonUtil::getJsonGetType(JsonDocument json) {
             return GET_JOB_COUNT;
         else if(strcmp(jsonObject[JSON_KEY_GET_TYPE_STR], JSON_VALUE_GET_SPINDLE_TYPE_STR) == 0)
             return GET_SPINDLE_TYPE;
+        else if(strcmp(jsonObject[JSON_KEY_GET_TYPE_STR], JSON_VALUE_GET_NETWORK_STATUS_STR) == 0)
+            return GET_NETWORK_STATUS;
         else
             return UNKNOWN_JSON_GET_TYPE;
 
