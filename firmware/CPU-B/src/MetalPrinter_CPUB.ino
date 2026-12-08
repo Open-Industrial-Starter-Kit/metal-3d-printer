@@ -16,6 +16,7 @@
 #include "serial/SerialManager.h"
 #include "util/ArrayUtil.h"
 #include "util/FileHashUtil.h"
+#include "hardware/watchdog.h"
 #include "util/GCodeBoundsUtil.h"
 #include "util/TimerUtil.h"
 #include "util/GrblUtil.h"
@@ -29,6 +30,12 @@
 #include <SPI.h>
 #include <W5500lwIP.h>
 #include <lwip/timeouts.h>
+// The TCP/UDP socket API. These are plain lwIP classes with no radio behind
+// them -- the core's own W5500 example uses WiFiClient with nothing but
+// W5500lwIP.h included -- so they serve the wired interface unchanged.
+#include <WiFiServer.h>
+#include <WiFiClient.h>
+#include <WiFiUdp.h>
 #include <ModbusMaster.h>
 #include "macros/JobMacros.h"
 #include "macros/RotaryMacros.h"
@@ -379,7 +386,96 @@ Adafruit_INA219 currentSensor(CURRENT_SENSOR_I2C_ADDRESS);
 //    inside begin() and once shortly after it returned true. That is in the
 //    core's async-context pump, not in anything here, and it is not worth
 //    chasing when the interrupt path plus one call does the job.
+#if ETHERNET_USE_INTERRUPT
 Wiznet5500lwIP eth(ETHERNET_CS_PIN, SPI, ETHERNET_INT_PIN);
+#else
+// -1 = no IRQ pin, which is what makes the core install handlePackets() in its
+// background pump. GP21 is still read as a plain input by initEthernet() to prove
+// 3V3E has a supply behind R123; it is simply never attached to an interrupt.
+Wiznet5500lwIP eth(ETHERNET_CS_PIN, SPI, -1);
+#endif
+
+// The network control API. See the NETWORK CONTROL API section for why there is
+// exactly one client and why none of this takes the lwIP lock.
+WiFiServer networkApiServer(NETWORK_API_TCP_PORT);
+WiFiClient networkApiClient;
+WiFiUDP networkDiscoveryUdp;
+bool isNetworkApiStarted = false;
+RP2040::resetReason_t lastResetReason = RP2040::UNKNOWN_RESET;
+bool isEthernetSkippedThisBoot = false;
+// Survives a reset but not a power cycle, which is exactly the lifetime wanted: it says
+// "the previous boot was part way through Ethernet bring-up when it stopped". After a true
+// power-on it holds garbage, which is almost certainly not the magic, so Ethernet is tried.
+#define CPUB_SCRATCH_ETH_BRINGUP 3
+
+// Stage tracking, kept in the watchdog's scratch registers rather than in RAM.
+// `.uninitialized_data` was tried first and did NOT survive the reset in this build, so
+// the markers read back as garbage and the beacon never reported anything. The watchdog
+// scratch registers are on the always-on power domain and survive any reset short of a
+// power cycle, which is exactly the lifetime wanted.
+//
+// Only scratch[0..3] are used. scratch[4..7] belong to the SDK: watchdog_reboot() stores
+// its magic and entry vector there, and the core's getResetReason() reads scratch[4] to
+// tell a watchdog *timeout* from a deliberate software reboot. Writing those would corrupt
+// both.
+#define CPUB_SCRATCH_VALID 0
+#define CPUB_SCRATCH_STAGE 1
+#define CPUB_SCRATCH_LOOPS 2
+
+inline uint32_t cpubScratchRead(uint32_t index) {
+  return watchdog_hw->scratch[index];
+}
+
+inline void cpubScratchWrite(uint32_t index, uint32_t value) {
+  watchdog_hw->scratch[index] = value;
+}
+uint32_t lastHangStage = 0;
+uint32_t lastHangLoopCount = 0;
+bool hasLastHangStage = false;
+
+const char* const CPUB_STAGE_NAMES[] = {
+  "setupStart",
+  "initEthernet",
+  "setupAfterEthernet",
+  "loopEntry",
+  "serviceEthernet",
+  "handleSerialClientWatchdog",
+  "handleJogWatchdog",
+  "handleFileTransferTimeouts",
+  "readFromUSB",
+  "serviceNetworkApi",
+  "serviceNetworkDiscovery",
+  "handleRGBLed",
+  "readFromCPUA",
+  "readFromCPUC",
+  "handleAutoHoming",
+  "handlePauseFeedDrop",
+  "handleResumeFeedRamp",
+  "handleMachineUsage",
+  "handleSyncActions",
+  "handleMacros",
+  "blinkLed",
+  "askGRBLStatus",
+  "handleJob",
+  "cpucDrainLoop",
+  "cpucUsbWrite",
+  "cpucNetworkMirror",
+  "cpucHandleLine",
+  "networkMirrorFlush"
+};
+const uint32_t CPUB_STAGE_COUNT = sizeof(CPUB_STAGE_NAMES) / sizeof(CPUB_STAGE_NAMES[0]);
+
+const char* cpubStageName(uint32_t stage) {
+  return stage < CPUB_STAGE_COUNT ? CPUB_STAGE_NAMES[stage] : "invalid";
+}
+
+inline void cpubStage(uint32_t stage) {
+  if (CPUB_STAGE_TRACKING_ENABLED)
+    cpubScratchWrite(CPUB_SCRATCH_STAGE, stage);
+}
+bool isNetworkClientAdopted = false;
+char networkLineArray[LINE_BUFFER_CHARACTERS];
+int networkLinePos = 0;
 bool isEthernetStarted = false;
 uint8_t ethernetMacAddress[6] = {0};
 
@@ -580,6 +676,27 @@ uint8_t readEthernetCommonRegister(uint8_t registerAddress) {
 
 }
 
+// Same raw SPI access as readEthernetCommonRegister(), but for any block and any
+// run of bytes. controlByte carries the block select in bits 7:3 (0x00 = common,
+// 0x08 = socket 0 registers), read, variable length.
+void readEthernetRegisters(uint8_t controlByte, uint16_t registerAddress,
+                           uint8_t *out, size_t length) {
+
+  pinMode(ETHERNET_CS_PIN, OUTPUT);
+  digitalWrite(ETHERNET_CS_PIN, HIGH);
+
+  SPI.beginTransaction(SPISettings(ETHERNET_SPI_MHZ * 1000000UL, MSBFIRST, SPI_MODE0));
+  digitalWrite(ETHERNET_CS_PIN, LOW);
+  SPI.transfer((uint8_t)(registerAddress >> 8));
+  SPI.transfer((uint8_t)(registerAddress & 0xFF));
+  SPI.transfer(controlByte);
+  for (size_t index = 0; index < length; ++index)
+    out[index] = SPI.transfer(0x00);
+  digitalWrite(ETHERNET_CS_PIN, HIGH);
+  SPI.endTransaction();
+
+}
+
 uint8_t readEthernetVersion() {
 
   return readEthernetCommonRegister(ETHERNET_VERSION_REGISTER);
@@ -672,7 +789,20 @@ bool initEthernet() {
     return false;
   }
 
-  eth.setSPISpeed(ETHERNET_SPI_MHZ);
+  // setSPISettings, NOT setSPISpeed(ETHERNET_SPI_MHZ).
+  //
+  // The library's setSPISpeed(int mhz) is misnamed: it builds SPISettings(mhz, ...), and
+  // SPISettings' first argument is a clock in HERTZ (its own default is 4000000, "4MHz").
+  // So setSPISpeed(20) asked for 20 Hz, the SDK clamped it to its slowest prescaler -- a
+  // couple of kHz -- and every frame the driver read took SECONDS. The raw-SPI helper above
+  // always had this right (ETHERNET_SPI_MHZ * 1000000UL); only the driver was starved, so
+  // VERSIONR and PHYCFGR read back perfectly while real traffic crawled.
+  //
+  // That is what wedged CPU-B. handlePackets() drains up to 10 frames per call, so on a busy
+  // LAN one call could sit in SPI for far longer than the 8 s watchdog -- while on a dead
+  // link no frames arrived, nothing was read slowly, and the board looked perfectly stable.
+  // Both halves of the only correlation this bug ever showed.
+  eth.setSPISettings(SPISettings(ETHERNET_SPI_MHZ * 1000000UL, MSBFIRST, SPI_MODE0));
 
   // False means the W5500 did not answer at all, which is the one failure
   // worth separating: an unplugged cable still starts the interface.
@@ -695,6 +825,22 @@ void serviceEthernet() {
   if (!isEthernetStarted)
     return;
 
+  // Drained on EVERY loop, deliberately ahead of the timer gate below. The W5500 has 16 KB
+  // of RX buffer and no flow control: whatever is not read is dropped, so this must not wait
+  // for a periodic tick. In polled mode this is the only thing that moves a received frame
+  // into lwIP -- the core's own background pump is not relied on, which is exactly the gap
+  // that made an earlier polled-mode test read 0 packets and look like a hardware fault.
+  // Polled mode only. With an interrupt pin the driver is driven by the ISR's deferred
+  // callback, so calling handlePackets() from here as well would be a second, unsynchronised
+  // path into the same chip.
+  if (!ETHERNET_USE_INTERRUPT) {
+    ethernet_arch_lwip_begin();
+    eth.handlePackets();
+    ethernet_arch_lwip_end();
+  }
+
+  // lwIP's timers (DHCP renewal, ARP ageing, TCP retransmit) are time-based, not traffic-
+  // based, so these stay on the periodic tick.
   if (!timerUtil.networkCheckTimer())
     return;
 
@@ -704,9 +850,457 @@ void serviceEthernet() {
 
 }
 
+////////////NETWORK CONTROL API///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+// The same newline-delimited JSON protocol CPU-B serves on USB, served over TCP.
+// Nothing about the protocol changes. Every reply already left through
+// sendJsonResponse(), which picks its transport from currentInputSource, and the
+// deferred paths already remember which transport to answer on
+// (fileTransferInputSource, homingInputSource, resumeInputSource) -- so the whole
+// Ethernet path is a second line assembler plus one branch in that switch.
+//
+// USB and Ethernet are live at the same time and neither excludes the other. USB
+// stays the recovery route when the network is misconfigured, and it is the only
+// one that can carry the 1200-baud reboot touch.
+//
+// Every lwIP and socket call here IS under the lwIP lock. An earlier version of this
+// comment claimed the opposite "deliberately", on two bad grounds: that the core's own
+// W5500 example calls them unlocked (a trivial example that does nothing else is not
+// evidence), and that locking across handleNetworkLine() -> handleJson() ->
+// sendJsonResponse() would deadlock on re-entry (it does not -- the lock is a
+// recursive_mutex_t). The locking is bounded: held for accept/read/write, released before
+// line handling.
+
+// Feed the watchdog from inside a loop that legitimately runs longer than the
+// timeout. Writing and hashing a multi-megabyte upload, or streaming one to CPU-C,
+// takes minutes; without this the watchdog would reboot the board mid-transfer and
+// turn a working feature into a fault. Only call it where the long work is real and
+// progressing -- never inside a wait for something that may never come, which is
+// exactly what the watchdog is there to catch.
+inline void feedCpubWatchdog() {
+
+  if (CPUB_WATCHDOG_ENABLED)
+    rp2040.wdt_reset();
+
+}
+
+
+// --- Mirroring CPU-A / CPU-C traffic to a network client -----------------------
+//
+// The USB mirror writes every byte as it arrives. Doing the same to a TCP client
+// would mean one locked lwIP call per byte, so the bytes are gathered here and sent
+// a line at a time.
+//
+// Flushing on the NEWLINE is what keeps the stream parseable. CPU-C ends its JSON
+// with "\r\n" and the line handler that runs next may send JSON of its own, so a
+// buffer left part-full would put that reply inside the previous object. Everything
+// that writes to the client calls flushNetworkMirror() first for the same reason.
+char networkMirrorBuffer[NETWORK_MIRROR_BUFFER_CHARS];
+size_t networkMirrorPos = 0;
+
+
+void flushNetworkMirror() {
+
+  if (networkMirrorPos == 0)
+    return;
+
+  // Dropped rather than held if there is nobody to send to, so a long USB-only
+  // session cannot sit on a stale part-line and emit it to whoever connects next.
+  if (!isNetworkClientAdopted) {
+    networkMirrorPos = 0;
+    return;
+  }
+
+  ethernet_arch_lwip_begin();
+  if (networkApiClient.connected()) {
+    // NEVER block here. availableForWrite() is what the stack can take right now;
+    // write() beyond that waits for the peer to drain its window, and a client that has
+    // stopped reading would hold loop() inside this call with the lwIP lock taken. That is
+    // exactly how CPU-B wedged with lastHangStage "readFromCPUC": the mirror ran per byte
+    // inside readFromCPUC()'s drain loop, the connected client was not reading, and the
+    // write never returned.
+    //
+    // Dropping what does not fit is the right trade. This is a console mirror: a client that
+    // is not draining its socket was not going to see those bytes anyway, and stalling the
+    // machine's supervisor to wait for it is strictly worse than losing them.
+    const int writeRoom = networkApiClient.availableForWrite();
+    if (writeRoom > 0) {
+      const size_t writeable = ((size_t)writeRoom < networkMirrorPos)
+        ? (size_t)writeRoom
+        : networkMirrorPos;
+      networkApiClient.write((const uint8_t*)networkMirrorBuffer, writeable);
+    }
+  }
+  ethernet_arch_lwip_end();
+
+  networkMirrorPos = 0;
+
+}
+
+
+void mirrorTextToNetwork(const char* text) {
+
+  if (text == nullptr || !isNetworkClientAdopted)
+    return;
+
+  for (size_t index = 0; text[index] != NULL_CHAR; ++index)
+    mirrorByteToNetwork((byte)text[index]);
+
+}
+
+
+// Appends and NOTHING ELSE. It touches no socket, takes no lock and cannot block.
+//
+// This is the third attempt at this function and the first that is structurally safe. It
+// used to flush on every newline, which meant a socket write from inside readFromCPUC()'s
+// byte-drain loop while holding the lwIP lock. The beacon caught it twice --
+// lastHangStage "readFromCPUC", then "cpucNetworkMirror" once the stages were split -- and
+// an availableForWrite() guard did not save it: a blocking write under that lock cannot
+// make progress, because the receive path that would open the peer's window needs the very
+// lock the write is holding.
+//
+// So no device reader writes to the network any more. The flush happens once per pass in
+// serviceNetworkApi(), in loop(), where the lock is already taken and released around a
+// bounded piece of work.
+void mirrorByteToNetwork(byte value) {
+
+  // The common case is no network client at all.
+  if (!isNetworkClientAdopted)
+    return;
+
+  // Full means the client is not keeping up; drop rather than stall. This is a console
+  // mirror, and the flush below runs every loop() pass, so overflow needs a client that has
+  // genuinely stopped reading.
+  if (networkMirrorPos >= NETWORK_MIRROR_BUFFER_CHARS)
+    return;
+
+  networkMirrorBuffer[networkMirrorPos] = (char)value;
+  ++networkMirrorPos;
+
+}
+
+
+// Names for the reset reason, so a log line and the API say the same thing.
+const char* resetReasonName(RP2040::resetReason_t reason) {
+
+  switch (reason) {
+    case RP2040::PWRON_RESET:    return "powerOn";
+    case RP2040::RUN_PIN_RESET:  return "runPin";
+    case RP2040::SOFT_RESET:     return "software";
+    case RP2040::WDT_RESET:      return "watchdog";
+    case RP2040::DEBUG_RESET:    return "debug";
+    case RP2040::GLITCH_RESET:   return "supplyGlitch";
+    case RP2040::BROWNOUT_RESET: return "brownout";
+    default:                     return "unknown";
+  }
+
+}
+
+void resetNetworkLine() {
+
+  arrayUtil.clearCharArray(networkLineArray, networkLinePos);
+  networkLinePos = 0;
+
+}
+
+// Binds the TCP listener and the discovery responder. Binding does not wait for
+// DHCP: lwIP listens on whatever address the interface ends up with, and DHCP only
+// decides what that address is. So this runs once at boot and a cable plugged in
+// later still works.
+void startNetworkApi() {
+
+  if (!isEthernetStarted)
+    return;
+
+  resetNetworkLine();
+
+  ethernet_arch_lwip_begin();
+
+  networkApiServer.begin(NETWORK_API_TCP_PORT, NETWORK_API_BACKLOG);
+  // Nagle would hold a small write back by up to ~40 ms waiting for more bytes.
+  // Press-and-hold jogging streams one small JSON object per step and has its own
+  // 350 ms keep-alive, so that delay is felt directly at the handset.
+  networkApiServer.setNoDelay(true);
+
+  networkDiscoveryUdp.begin(NETWORK_DISCOVERY_UDP_PORT);
+
+  ethernet_arch_lwip_end();
+
+  isNetworkApiStarted = true;
+
+}
+
+// Answers a broadcast probe with this machine's address, so nobody has to type an
+// IP that DHCP is free to move. The payload only has to contain "serialPing" --
+// the very message the app already sends down every serial port -- so one
+// discovery message covers both transports. The reply carries "from":"cpub",
+// the same discriminator that stops the app adopting CPU-C's USB port, and the TCP
+// port, so that number lives in exactly one place.
+void serviceNetworkDiscovery() {
+
+  if (!isNetworkApiStarted)
+    return;
+
+  //Same rule as serviceNetworkApi(): every socket call under the lwIP lock. This one
+  //is short and bounded, so it is simplest to hold it across the whole exchange.
+  ethernet_arch_lwip_begin();
+
+  int packetSize = networkDiscoveryUdp.parsePacket();
+
+  if (packetSize <= 0) {
+    ethernet_arch_lwip_end();
+    return;
+  }
+
+  char discoveryPacket[NETWORK_DISCOVERY_PACKET_MAX];
+  int readLength = networkDiscoveryUdp.read(discoveryPacket, sizeof(discoveryPacket) - 1);
+
+  if (readLength < 0)
+    readLength = 0;
+
+  discoveryPacket[readLength] = '\0';
+
+  if (strstr(discoveryPacket, JSON_VALUE_SERIAL_PING_STR) == NULL) {
+    ethernet_arch_lwip_end();
+    return;
+  }
+
+  char addressText[24];
+  formatEthernetAddress(eth.localIP(), addressText, sizeof(addressText));
+
+  // Built with snprintf into a local rather than through responseJsonBuffer: a
+  // discovery probe can land in the middle of a command's reply being assembled,
+  // and clobbering that buffer would corrupt the answer to the real request.
+  char discoveryReply[NETWORK_DISCOVERY_PACKET_MAX];
+  snprintf(discoveryReply, sizeof(discoveryReply),
+           "{\"%s\":\"%s\",\"from\":\"%s\",\"%s\":\"%s\",\"tcpPort\":%u,\"clientConnected\":%s}\r\n",
+           JSON_KEY_RESULT_STR, JSON_VALUE_RESULT_SUCCESS_STR,
+           JSON_VALUE_TARGET_CPUB_STR,
+           JSON_KEY_ETHERNET_IP_STR, addressText,
+           (unsigned)NETWORK_API_TCP_PORT,
+           networkApiClient.connected() ? "true" : "false");
+
+  networkDiscoveryUdp.beginPacket(networkDiscoveryUdp.remoteIP(), networkDiscoveryUdp.remotePort());
+  networkDiscoveryUdp.write((const uint8_t *)discoveryReply, strlen(discoveryReply));
+  networkDiscoveryUdp.endPacket();
+
+  ethernet_arch_lwip_end();
+
+}
+
+// Mirrors handleUSBLine(). The only difference is which buffer it parses and which
+// transport the reply goes back out on.
+void handleNetworkLine() {
+
+  if (debuggingSettings.debuggingBase) {
+    serialManager.USBSerialPrint(FROM_CPUB);
+    serialManager.USBSerialPrint("Line read from network: ");
+    serialManager.USBSerialPrintln(networkLineArray);
+  }
+
+  currentInputSource = INPUT_SOURCE_NETWORK;
+
+  receivedJsonBuffer.clear();
+  DeserializationError error = deserializeJson(receivedJsonBuffer, networkLineArray);
+
+  //a JSON line is a message for CPU-B; anything else is G-code for CPU-A, exactly
+  //as on the USB path
+  if (error == DeserializationError::Ok) {
+
+    handleJson();
+
+  } else {
+
+    handleRawPassthroughLine(networkLineArray);
+
+  }
+
+}
+
+// Accepts at most one client, then drains it into networkLineArray a line at a
+// time. The accept/refuse/release logic is here rather than in a callback so the
+// whole lifetime of the single client is readable in one place.
+void serviceNetworkApi() {
+
+  if (!isNetworkApiStarted)
+    return;
+
+  //EVERY socket call below runs with the lwIP lock held. This is not optional and it
+  //is not caution: in interrupt mode the W5500 IRQ re-enters lwIP, and the async
+  //context's background worker does too, so touching a pcb from loop() without the
+  //lock is a data race on live structures. It does not fail where there is no traffic
+  //-- on a router WAN port, with zero frames received and the IRQ therefore never
+  //firing, this ran unlocked for a whole session without a murmur -- and then wedges
+  //CPU-B hard within seconds of being moved to a port with real traffic on it.
+  //
+  //The lock is a RECURSIVE mutex (async_context_threadsafe_background's lock_mutex),
+  //so nesting is safe and an earlier worry about deadlocking through
+  //handleNetworkLine() -> handleJson() -> sendJsonResponse() was unfounded.
+  //
+  //What is NOT safe is holding it for a long time: the background worker cannot run
+  //meanwhile, which stalls lwIP's timers, TCP and DHCP. handleNetworkLine() can reach
+  //SD-card work and grbl waits lasting seconds, so the structure here is deliberate --
+  //take the lock for the socket operations only, bounded by NETWORK_READ_CHUNK_BYTES,
+  //then let go and do the work.
+
+  bool clientJustConnected = false;
+  bool clientJustLeft = false;
+  bool clientRefused = false;
+  uint8_t readChunk[NETWORK_READ_CHUNK_BYTES];
+  int readChunkLength = 0;
+
+  ethernet_arch_lwip_begin();
+
+  if (networkApiServer.hasClient()) {
+
+    WiFiClient incomingClient = networkApiServer.accept();
+
+    if (networkApiClient.connected()) {
+
+      //One at a time. Say so, then close -- see
+      //JSON_VALUE_ERROR_NETWORK_CLIENT_BUSY_STR for why it is not a silent drop.
+      incomingClient.print("{\"" JSON_KEY_RESULT_STR "\":\"" JSON_VALUE_RESULT_FAILURE_STR
+                           "\",\"" JSON_KEY_ERROR_STR "\":\""
+                           JSON_VALUE_ERROR_NETWORK_CLIENT_BUSY_STR "\",\"from\":\""
+                           JSON_VALUE_TARGET_CPUB_STR "\"}\r\n");
+      incomingClient.flush();
+      incomingClient.stop();
+      clientRefused = true;
+
+    } else {
+
+      networkApiClient = incomingClient;
+      networkApiClient.setNoDelay(true);
+      isNetworkClientAdopted = true;
+      clientJustConnected = true;
+
+    }
+
+  }
+
+  //Free the slot when the client goes away. stop() explicitly rather than waiting
+  //for the next accept() to reassign over it: connected() going false leaves the
+  //socket's context held, and on a machine that is simply left alone afterwards
+  //nothing would ever release it. The flag makes this run once per client rather
+  //than on every pass through loop().
+  //
+  //This does NOT pause a running job on its own: the shared client watchdog
+  //(SERIAL_API_PING_TIMEOUT_MS) does that if no transport says anything for 10 s,
+  //which is how a USB unplug has always behaved and is what keeps "USB still
+  //connected" from being a special case.
+  if (isNetworkClientAdopted && !networkApiClient.connected()) {
+
+    networkApiClient.stop();
+    isNetworkClientAdopted = false;
+    clientJustLeft = true;
+
+  }
+
+  if (networkApiClient.connected()) {
+
+    while (readChunkLength < NETWORK_READ_CHUNK_BYTES
+           && networkApiClient.available() > 0) {
+
+      int readNetwork = networkApiClient.read();
+
+      if (readNetwork == -1)
+        break;
+
+      readChunk[readChunkLength++] = (uint8_t)readNetwork;
+
+    }
+
+  }
+
+  ethernet_arch_lwip_end();
+
+  //Everything from here on is lock-free: no socket is touched except through
+  //sendJsonResponse(), which takes the lock around its own write.
+
+  if (clientJustConnected || clientJustLeft)
+    resetNetworkLine();
+
+  if (debuggingSettings.debuggingBase) {
+
+    if (clientJustConnected) {
+      serialManager.USBSerialPrint(FROM_CPUB);
+      serialManager.USBSerialPrintln("Network client connected");
+    }
+
+    if (clientJustLeft) {
+      serialManager.USBSerialPrint(FROM_CPUB);
+      serialManager.USBSerialPrintln("Network client disconnected");
+    }
+
+    if (clientRefused) {
+      serialManager.USBSerialPrint(FROM_CPUB);
+      serialManager.USBSerialPrintln("Second network client refused");
+    }
+
+  }
+
+  for (int chunkIndex = 0; chunkIndex < readChunkLength; ++chunkIndex) {
+
+    //Any byte from any transport is a keep-alive, same as readFromUSB().
+    isClientConnected = true;
+    serialLastApiPingMs = millis();
+
+    char incomingChar = (char)readChunk[chunkIndex];
+
+    //Bounds FIRST, for the reason spelled out in readFromUSB(): writing at the
+    //position and incrementing unconditionally runs off the end of the buffer and
+    //corrupts whatever follows it in RAM, silently. An over-long line is dropped
+    //whole and the client is told.
+    if (networkLinePos >= LINE_BUFFER_CHARACTERS - 1) {
+
+      if (incomingChar == NEWLINE) {
+        resetNetworkLine();
+        currentInputSource = INPUT_SOURCE_NETWORK;
+        clearResponseJsonBuffer();
+        responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_FAILURE_STR;
+        responseJsonBuffer[JSON_KEY_ERROR_STR]  = JSON_VALUE_ERROR_LINE_TOO_LONG_STR;
+        serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
+        sendJsonResponse();
+      }
+
+    } else {
+
+      networkLineArray[networkLinePos] = incomingChar;
+      ++networkLinePos;
+
+      if (incomingChar == NEWLINE) {
+        handleNetworkLine();
+        resetNetworkLine();
+      }
+
+    }
+
+  }
+
+}
+
 ////////////SETUP////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void setup() {
+
+  //Read before anything else can overwrite it: this is why the last reboot happened.
+  lastResetReason = rp2040.getResetReason();
+
+  // Armed here rather than at the end of setup(), because setup() is where the hang is.
+  if (CPUB_WATCHDOG_ENABLED)
+    rp2040.wdt_begin(CPUB_WATCHDOG_SETUP_TIMEOUT_MS);
+
+  // Where the PREVIOUS boot stopped, before this one overwrites it.
+  if (cpubScratchRead(CPUB_SCRATCH_VALID) == CPUB_STAGE_MARKER_MAGIC) {
+    hasLastHangStage = true;
+    lastHangStage = cpubScratchRead(CPUB_SCRATCH_STAGE);
+    lastHangLoopCount = cpubScratchRead(CPUB_SCRATCH_LOOPS);
+  } else {
+    cpubScratchWrite(CPUB_SCRATCH_LOOPS, 0);
+  }
+
+  cpubScratchWrite(CPUB_SCRATCH_VALID, CPUB_STAGE_MARKER_MAGIC);
+  cpubStage(0);
 
   delay(START_DELAY); //this delay is needed to allow other devices of the PCB to boot correctly
 
@@ -843,12 +1437,6 @@ void setup() {
     serialManager.USBSerialPrintln(sdCardConnectedAtBoot ? "SD card connected" : "SD card connection failed");
   }
 
-  //Ethernet: W5500 on SPI0. Link-up only, nothing listens on the address yet.
-  bool ethernetStartedAtBoot = initEthernet();
-  if(debuggingSettings.debuggingBase) {
-    serialManager.USBSerialPrint(FROM_CPUB);
-    serialManager.USBSerialPrintln(ethernetStartedAtBoot ? "W5500 started, DHCP requested" : "W5500 did not answer");
-  }
 
   // Load the persisted usage meter (hidden SD file) so it resumes from its last value.
   loadMachineUsage();
@@ -862,34 +1450,135 @@ void setup() {
     autoHomingScheduledMs = millis() + AUTO_HOMING_DELAY_MS;
   }
 
+  // Ethernet is brought up LAST, deliberately. It used to run here, in the middle of
+  // setup(), and that is what wedged the board: eth.begin() opens the W5500's MACRAW socket
+  // and attaches a **level-triggered, active-LOW** interrupt, but the handler that drains it
+  // only gets pumped once loop() is running. Every remaining line of setup() -- SD init,
+  // sensors, EEPROM, the usage file -- was a window in which inbound frames could latch INT
+  // low with nothing servicing it, and the ISR then re-entered forever. It was intermittent
+  // because it depended on whether traffic happened to arrive in that window, which is why
+  // it looked fine on a quiet link and died on a live LAN.
+  //
+  // The stage beacon caught it exactly: "stopped in: initEthernet after 0 loop iterations".
+  // Moving it here makes the gap between attaching that interrupt and loop() servicing it
+  // as small as the code allows. Nothing below this point may be slow.
+
+  //Ethernet: W5500 on SPI0, then the JSON control API on top of it. The listener
+  //binds without waiting for DHCP, so a cable plugged in later still works.
+  // Skipped for exactly one boot after a watchdog reset. A hang inside initEthernet()
+  // would otherwise reboot straight back into itself and the board would never come up,
+  // so the recovery boot deliberately comes up with no network and says why.
+  isEthernetSkippedThisBoot = ETHERNET_SKIP_AFTER_FAILED_BRINGUP
+    && cpubScratchRead(CPUB_SCRATCH_ETH_BRINGUP) == ETHERNET_BRINGUP_MARKER_MAGIC;
+
+  bool ethernetStartedAtBoot = false;
+
+  if (isEthernetSkippedThisBoot) {
+    serialManager.USBSerialPrint(FROM_CPUB);
+    serialManager.USBSerialPrintln("Ethernet SKIPPED: the previous boot stopped during bring-up. Power cycle to retry.");
+    cpubScratchWrite(CPUB_SCRATCH_ETH_BRINGUP, 0);   // one skipped boot only, not a latch
+  } else {
+    cpubScratchWrite(CPUB_SCRATCH_ETH_BRINGUP, ETHERNET_BRINGUP_MARKER_MAGIC);
+    cpubStage(1);
+    feedCpubWatchdog();   // starts from a full timeout, not whatever setup() has left
+    ethernetStartedAtBoot = initEthernet();
+    feedCpubWatchdog();
+    cpubScratchWrite(CPUB_SCRATCH_ETH_BRINGUP, 0);   // got through: nothing to recover from
+    cpubStage(2);
+  }
+
+  if(debuggingSettings.debuggingBase) {
+    serialManager.USBSerialPrint(FROM_CPUB);
+    serialManager.USBSerialPrintln(ethernetStartedAtBoot ? "W5500 started, DHCP requested" : "W5500 did not answer");
+  }
+  if (NETWORK_API_ENABLED && !isEthernetSkippedThisBoot)
+    startNetworkApi();
+  if(debuggingSettings.debuggingBase) {
+    serialManager.USBSerialPrint(FROM_CPUB);
+    serialManager.USBSerialPrintln(isNetworkApiStarted ? "Network control API listening" : "Network control API not started");
+  }
+
+  serialManager.USBSerialPrint(FROM_CPUB);
+  serialManager.USBSerialPrint("Boot. Last reset reason: ");
+  serialManager.USBSerialPrintln(resetReasonName(lastResetReason));
+
+  if (hasLastHangStage) {
+    serialManager.USBSerialPrint(FROM_CPUB);
+    serialManager.USBSerialPrint("Previous boot stopped in: ");
+    serialManager.USBSerialPrint(cpubStageName(lastHangStage));
+    serialManager.USBSerialPrint(" after ");
+    serialManager.USBSerialPrint(lastHangLoopCount);
+    serialManager.USBSerialPrintln(" loop iterations");
+  }
+
+  //Already armed at the top of setup(); re-armed here to swap the longer setup timeout
+  //for the loop one.
+  if (CPUB_WATCHDOG_ENABLED)
+    rp2040.wdt_begin(CPUB_WATCHDOG_TIMEOUT_MS);
+
 }
 
 ////////////MAIN LOOP////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void loop() {
 
+  //If loop() stops, the board reboots instead of sitting there needing BOOTSEL.
+  if (CPUB_WATCHDOG_ENABLED)
+    rp2040.wdt_reset();
+
+  cpubStage(3);
+  cpubScratchWrite(CPUB_SCRATCH_LOOPS, cpubScratchRead(CPUB_SCRATCH_LOOPS) + 1);
+
+  cpubStage(4);
   serviceEthernet();
 
   if (debuggingSettings.benchmarking)
     benchmark.setStartTime(millis());
 
   //todo to implement these commented functions
+  cpubStage(5);
   handleSerialClientWatchdog();
+  cpubStage(6);
   handleJogWatchdog();
+  cpubStage(7);
   handleFileTransferTimeouts();
 
+  cpubStage(8);
   readFromUSB();
+  if (NETWORK_API_ENABLED) {
+    cpubStage(9);
+    serviceNetworkApi();
+    // The one place CPU-A / CPU-C mirror bytes reach the socket. In loop(), not inside a
+    // device reader's drain loop. Stamped separately from serviceNetworkApi() so the beacon
+    // distinguishes the two.
+    cpubStage(27);   // networkMirrorFlush
+    flushNetworkMirror();
+    cpubStage(10);
+    serviceNetworkDiscovery();
+  }
+  cpubStage(11);
   handleRGBLed();
+  cpubStage(12);
   readFromCPUA();
+  cpubStage(13);
   readFromCPUC();
+  cpubStage(14);
   handleAutoHoming();
+  cpubStage(15);
   handlePauseFeedDrop();
+  cpubStage(16);
   handleResumeFeedRamp();
+  cpubStage(17);
   handleMachineUsage();
+  cpubStage(18);
   handleSyncActions();
+  cpubStage(19);
   handleMacros();
+  cpubStage(20);
   blinkLed();
+  cpubStage(21);
   askGRBLStatus();
+  cpubStage(22);
   handleJob();
 
   if (debuggingSettings.benchmarking){
@@ -1178,7 +1867,15 @@ void readFromUSB() {
 // is -- that one parses grbl's responses and drives the job state machine.
 void readFromCPUC(){
 
-  while(serialManager.availableFromCPUC() > 0){
+  // Bounded, not `while(available > 0)`. See CPUC_DRAIN_MAX_BYTES_PER_LOOP: an unbounded
+  // drain lets a talkative CPU-C hold this function forever and starve loop().
+  size_t cpucBytesThisPass = 0;
+
+  while(serialManager.availableFromCPUC() > 0
+    && cpucBytesThisPass < CPUC_DRAIN_MAX_BYTES_PER_LOOP){
+
+    cpubStage(23);   // cpucDrainLoop
+    ++cpucBytesThisPass;
 
     int readCPUC = serialManager.readFromCPUC();
 
@@ -1193,7 +1890,14 @@ void readFromCPUC(){
       serialManager.USBSerialPrintln(bufferByteCPUC);
     }
 
+    // Separately stamped so the beacon says which of these blocked, rather than only
+    // naming readFromCPUC. USBSerialWrite is a candidate in its own right: CDC write
+    // blocks when the host has the port open and is not draining it.
+    cpubStage(24);   // cpucUsbWrite
     serialManager.USBSerialWrite(bufferByteCPUC);
+    cpubStage(25);   // cpucNetworkMirror
+    mirrorByteToNetwork(bufferByteCPUC);
+    cpubStage(26);   // cpucHandleLine
 
     // Assemble the line as it goes past, so a scan finishing is noticed here
     // rather than having to be polled for. layerComplete ends a galvo block at
@@ -1295,6 +1999,7 @@ bool waitForCPUCLine(unsigned long timeoutMs) {
 
       char c = (char)readCPUC;
       serialManager.USBSerialWrite((byte)readCPUC);   // keep the console mirror
+      mirrorByteToNetwork((byte)readCPUC);
 
       // NEWLINE only, for the reason given in readFromCPUC(): returning on the
       // RETURN of CPU-C's "\r\n" would leave the NEWLINE unread, so whatever the
@@ -1346,6 +2051,7 @@ void readFromCPUA(){
       if (debuggingSettings.debuggingBase) { serialManager.USBSerialPrintln("special byte from CPU A"); }
 
       serialManager.USBSerialWrite(bufferByteCPUA);
+      mirrorByteToNetwork(bufferByteCPUA);
       resetCPUALine();
 
     } else {
@@ -2941,6 +3647,7 @@ bool finalizeTransferredFile() {
 
   char processingLineBuffer[LINE_BUFFER_CHARACTERS];
   while (sdCardManager.readProcessingLine(processingLineBuffer, sizeof(processingLineBuffer))) {
+    feedCpubWatchdog();   // a multi-megabyte upload takes far longer than the timeout
     const bool lineWritten = sdCardManager.writeTextLine(processingLineBuffer);
 
     if (!lineWritten || !fileHashUtil.updateLine(processingLineBuffer)) {
@@ -3122,6 +3829,44 @@ bool sendJsonResponse() {
   }
 
   switch (currentInputSource) {
+
+    case INPUT_SOURCE_NETWORK: {
+      // Returning false matters: a caller that is streaming (the file download
+      // path checks this) has to learn that the client went away rather than
+      // keep feeding a dead socket.
+      //
+      // Under the lwIP lock, like every other socket call -- see serviceNetworkApi()
+      // for why unlocked access survives a quiet link and then wedges a busy one.
+      // The lock is recursive, so this is safe even though handleNetworkLine() is
+      // what led here.
+      if (!isNetworkClientAdopted)
+        return false;
+
+      // Any part-line mirrored from CPU-A or CPU-C goes out first, so this reply
+      // cannot land inside it and glue two JSON objects onto one line.
+      flushNetworkMirror();
+
+      // Same no-blocking rule as the mirror, and for the same reason: this runs from
+      // loop(), so a client that has stopped reading must not be able to park CPU-B here.
+      // A reply that will not fit is dropped and reported as a dead client, which is what
+      // the streaming callers already know how to handle.
+      const size_t replyLength = strlen(jsonResponseCharBuffer) + 2;   // + "\r\n"
+
+      ethernet_arch_lwip_begin();
+      bool clientStillThere = networkApiClient.connected();
+      bool replySent = false;
+      if (clientStillThere) {
+        const int writeRoom = networkApiClient.availableForWrite();
+        if (writeRoom > 0 && (size_t)writeRoom >= replyLength) {
+          networkApiClient.print(jsonResponseCharBuffer);
+          networkApiClient.print("\r\n");
+          replySent = true;
+        }
+      }
+      ethernet_arch_lwip_end();
+
+      return clientStillThere && replySent;
+    }
 
     case INPUT_SOURCE_USB:
     default:
@@ -3554,8 +4299,16 @@ void handleCPUALine() {
       return; //we do not print the ok from GRBL to usb
   }
 
-  if(enableCPUAPassthrough && CPUALinePos > 2)
+  if(enableCPUAPassthrough && CPUALinePos > 2) {
     serialManager.USBSerialPrint(CPUALineArray);//for now used for debug purposes
+    // Here and not in the byte loop: this is the one place CPU-A output is meant to reach
+    // the host, and it is both gated on enableCPUAPassthrough and downstream of the ok /
+    // status-report filtering above. Mirroring per byte sent a network client raw grbl
+    // chatter that a USB client never sees, and let it arrive ahead of the reply a request
+    // was actually waiting for.
+    if (NETWORK_MIRROR_CPUA_PASSTHROUGH)
+      mirrorTextToNetwork(CPUALineArray);
+  }
 
 }
 
@@ -3687,6 +4440,7 @@ void sendFileToCPUC(const char* filename, bool autoStart){
   }
 
   while(sdCardManager.readProcessingLine(line, sizeof(line))){
+    feedCpubWatchdog();   // counting pass over the whole file
     char* p = line;
     while(*p == ' ' || *p == '\t') p++;
     size_t n = strlen(p);
@@ -3750,6 +4504,7 @@ void sendFileToCPUC(const char* filename, bool autoStart){
   sdCardManager.openProcessingFileToRead(filename);
   while(sdCardManager.readProcessingLine(line, sizeof(line))){
 
+    feedCpubWatchdog();   // sending pass over the whole file
     char* p = line;
     while(*p == ' ' || *p == '\t') p++;
     size_t n = strlen(p);
@@ -3799,6 +4554,19 @@ void sendFileToCPUC(const char* filename, bool autoStart){
 
 }
 
+// The line the request in receivedJsonBuffer arrived on.
+//
+// handleJson() is shared by USB and TCP, so it must not reach for USBLineArray directly.
+// It did, in the CPU-C routing branch, and that is why `"target":"cpuc"` answered on USB
+// and silently timed out over Ethernet: the network line sits in networkLineArray, so
+// CPU-C was forwarded whatever stale bytes the USB buffer still held.
+const char* currentIncomingLine() {
+
+  return currentInputSource == INPUT_SOURCE_NETWORK ? networkLineArray : USBLineArray;
+
+}
+
+
 void handleJson(){
 
     //routing: decide whether this message is ours at all, before any other parsing
@@ -3808,7 +4576,7 @@ void handleJson(){
 
       if(strcmp(target, JSON_VALUE_TARGET_CPUC_STR) == 0){
 
-        forwardJsonToCPUC(USBLineArray);
+        forwardJsonToCPUC(currentIncomingLine());
         return;
 
       }
@@ -6889,6 +7657,15 @@ void handleJsonGet(){
     // SD card initialised at boot (it is not retried later, so false means "power cycle with a card in").
     responseJsonBuffer[JSON_KEY_SD_CARD_CONNECTED_STR] = sdCardManager.connected;
     responseJsonBuffer[JSON_KEY_HOMED_SINCE_POWER_ON_STR] = homedSincePowerOn;
+    // Why the board last restarted. "watchdog" means the application wedged and the
+    // watchdog rebooted it; "brownout" or "supplyGlitch" means the fault is power, not
+    // firmware. Reported here because over Ethernet a reboot otherwise looks like
+    // nothing more than a dropped connection.
+    responseJsonBuffer[JSON_KEY_LAST_RESET_REASON_STR] = resetReasonName(lastResetReason);
+    if (hasLastHangStage) {
+      responseJsonBuffer["lastHangStage"] = cpubStageName(lastHangStage);
+      responseJsonBuffer["lastHangLoopCount"] = lastHangLoopCount;
+    }
 
     bool isFileOpened = openedReadFileName[0] != NULL_CHAR;
     responseJsonBuffer[JSON_KEY_FILE_OPENED_STR] = isFileOpened;
@@ -7599,6 +8376,75 @@ void handleJsonGet(){
 
     break;
 
+  // A raw register dump, so the W5500 can be asked directly whether it is receiving.
+  // Literal JSON keys here rather than Constants.h defines: this is a bring-up
+  // diagnostic with no client in the app, and sixteen one-use defines would be noise.
+  case GET_ETHERNET_REGISTERS: {
+
+      clearResponseJsonBuffer();
+
+      uint8_t common[8];
+      uint8_t socket[8];
+
+      ethernet_arch_lwip_begin();
+      readEthernetRegisters(0x00, 0x0000, common, 1);       //MR
+      responseJsonBuffer["mr"] = common[0];
+      readEthernetRegisters(0x00, 0x000F, common, 4);       //SIPR
+      responseJsonBuffer["sipr"] = (((uint32_t)common[0]) << 24) | (((uint32_t)common[1]) << 16)
+                                 | (((uint32_t)common[2]) << 8) | common[3];
+      readEthernetRegisters(0x00, 0x0015, common, 4);       //IR, IMR, SIR, SIMR
+      responseJsonBuffer["ir"]   = common[0];
+      responseJsonBuffer["imr"]  = common[1];
+      responseJsonBuffer["sir"]  = common[2];
+      responseJsonBuffer["simr"] = common[3];
+      readEthernetRegisters(0x00, 0x002E, common, 1);       //PHYCFGR
+      responseJsonBuffer["phycfgr"] = common[0];
+      readEthernetRegisters(0x00, 0x0039, common, 1);       //VERSIONR
+      responseJsonBuffer["versionr"] = common[0];
+
+      //Socket 0: block select 1, so control byte 0x08.
+      readEthernetRegisters(0x08, 0x0000, socket, 4);       //S0_MR, CR, IR, SR
+      responseJsonBuffer["s0mr"] = socket[0];
+      responseJsonBuffer["s0cr"] = socket[1];
+      responseJsonBuffer["s0ir"] = socket[2];
+      responseJsonBuffer["s0sr"] = socket[3];               //0x42 = SOCK_MACRAW
+      readEthernetRegisters(0x08, 0x001E, socket, 2);       //RXBUF_SIZE, TXBUF_SIZE (KB)
+      responseJsonBuffer["s0rxbufkb"] = socket[0];
+      responseJsonBuffer["s0txbufkb"] = socket[1];
+      readEthernetRegisters(0x08, 0x0026, socket, 2);       //S0_RX_RSR, bytes waiting
+      responseJsonBuffer["s0rxrsr"] = (((uint16_t)socket[0]) << 8) | socket[1];
+
+      //Still holding the lock, so the driver cannot drain the buffer: whatever
+      //arrives now has nowhere to go but S0_RX_RSR.
+      uint16_t rxProbeMax = 0;
+      uint32_t rxProbeSamples = 0;
+      unsigned long rxProbeStart = millis();
+
+      while (millis() - rxProbeStart < ETHERNET_RX_PROBE_MS) {
+        uint8_t receivedSize[2];
+        readEthernetRegisters(0x08, 0x0026, receivedSize, 2);
+        uint16_t waiting = (((uint16_t)receivedSize[0]) << 8) | receivedSize[1];
+        if (waiting > rxProbeMax)
+          rxProbeMax = waiting;
+        ++rxProbeSamples;
+      }
+
+      responseJsonBuffer["rxProbeMax"] = rxProbeMax;
+      responseJsonBuffer["rxProbeSamples"] = rxProbeSamples;
+      responseJsonBuffer["rxProbeMs"] = ETHERNET_RX_PROBE_MS;
+      ethernet_arch_lwip_end();
+
+      responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_SUCCESS_STR;
+
+      //Every case in this switch serializes and sends its own reply; filling the
+      //buffer alone sends nothing at all.
+      serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
+      sendJsonResponse();
+
+      break;
+
+    }
+
   case GET_NETWORK_STATUS:
 
     if(jsonSettings.enableJsonResponse) {
@@ -7637,6 +8483,14 @@ void handleJsonGet(){
       // before anything listens on the address.
       responseJsonBuffer[JSON_KEY_ETHERNET_PACKETS_RECEIVED_STR] = eth.packetsReceived();
       responseJsonBuffer[JSON_KEY_ETHERNET_PACKETS_SENT_STR] = eth.packetsSent();
+      responseJsonBuffer[JSON_KEY_NETWORK_API_LISTENING_STR] = isNetworkApiStarted;
+      responseJsonBuffer[JSON_KEY_NETWORK_API_PORT_STR] = NETWORK_API_TCP_PORT;
+      // Under the lock like every other socket call; this one was reading lwIP
+      // state unlocked, which the rest of this file is careful not to do.
+      ethernet_arch_lwip_begin();
+      const bool hasNetworkClient = networkApiClient.connected();
+      ethernet_arch_lwip_end();
+      responseJsonBuffer[JSON_KEY_NETWORK_API_CLIENT_STR] = hasNetworkClient;
 
       serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
       sendJsonResponse();
@@ -8066,7 +8920,10 @@ bool hasSerialPingTimedOut() {
 
 void resetCurrentSerialPingWatchdog() {
 
-  if(currentInputSource != INPUT_SOURCE_USB)
+  // One watchdog for both transports, not one each. It answers "is any client
+  // alive?", so a byte from USB or from the network is equally a keep-alive and
+  // "both connected at once" needs no special case.
+  if(currentInputSource != INPUT_SOURCE_USB && currentInputSource != INPUT_SOURCE_NETWORK)
     return;
 
   isClientConnected = true;

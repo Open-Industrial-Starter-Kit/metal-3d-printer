@@ -1,6 +1,11 @@
 #include "SDCardManager.h"
 #include <SPI.h>
 #include "../Config.h"
+// For the watchdog feeds in the whole-file loops below. Reading a multi-megabyte file takes
+// far longer than CPUB_WATCHDOG_TIMEOUT_MS, so without them opening a large job reboots the
+// board -- which over Ethernet shows up as the app disconnecting and the open failing.
+// wdt_reset() on a watchdog that was never armed just writes the load register, so this is
+// safe whether or not CPUB_WATCHDOG_ENABLED is set.
 #include "../Constants.h"
 #include "../util/GCodeBoundsUtil.h"
 
@@ -462,6 +467,7 @@ long SDCardManager::countFileLines(const char* filename) {
   char lastChar = NULL_CHAR;
 
   while ((bytesRead = file.read(buffer, sizeof(buffer))) > 0) {
+    rp2040.wdt_reset();   // counting a whole file outlasts the watchdog on its own
     for (int i = 0; i < bytesRead; ++i) {
       if (buffer[i] == NEWLINE)
         ++lineCount;
@@ -490,6 +496,7 @@ long SDCardManager::countNonCommentFileLines(const char* filename) {
   long lineCount = 0;
 
   while (file.available()) {
+    rp2040.wdt_reset();   // same: a whole-file pass, see countFileLines()
     int bytesRead = file.fgets(lineBuffer, sizeof(lineBuffer));
     if (bytesRead <= 0)
       break;

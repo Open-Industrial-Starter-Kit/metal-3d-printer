@@ -216,6 +216,8 @@ JsonValueGetType JsonUtil::getJsonGetType(JsonDocument json) {
             return GET_SPINDLE_TYPE;
         else if(strcmp(jsonObject[JSON_KEY_GET_TYPE_STR], JSON_VALUE_GET_NETWORK_STATUS_STR) == 0)
             return GET_NETWORK_STATUS;
+        else if(strcmp(jsonObject[JSON_KEY_GET_TYPE_STR], JSON_VALUE_GET_ETHERNET_REGISTERS_STR) == 0)
+            return GET_ETHERNET_REGISTERS;
         else
             return UNKNOWN_JSON_GET_TYPE;
 

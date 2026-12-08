@@ -291,6 +291,153 @@ typedef struct {
 // pin reads the state of that rail before anything has been asked to raise an
 // interrupt, which is what initEthernet() uses it for.
 #define ETHERNET_INTERRUPT_SETTLE_MS 2
+
+// Interrupt-driven vs polled packet handling.
+//
+// FALSE (polled) is the default, and it is not a performance compromise: the core
+// registers handlePackets() in its 20 ms async pump only when there is NO IRQ pin
+// (LwipIntfDev::begin, "if (_intrPin < 0)"), and handlePackets() drains every
+// pending frame per call -- so polling costs latency, not throughput, and 20 ms is
+// nothing against a 100 ms status poll.
+//
+// Two reasons it is the default rather than the fallback:
+//  1. In interrupt mode the ONLY thing that moves received frames into lwIP is the
+//     GP21 IRQ, so anything that leaves that pin's interrupt-enable bit cleared
+//     makes the board deaf while transmit keeps working -- exactly the signature
+//     seen on 2026-12-08 (linkUp true, 100BASE-TX full duplex negotiated, which
+//     itself proves the analogue RX path, and packetsReceived frozen at 0 through
+//     deliberate broadcast traffic).
+//  2. The W5500's INTn is active LOW and LEVEL triggered. With 3V3E dead the line
+//     is held asserted forever and CPU-B never returns to loop() -- that is how an
+//     unfitted P2 jumper bricked the board into needing BOOTSEL. Polled mode cannot
+//     do that.
+// TRUE is the default because it is the configuration that was proven to carry
+// traffic end to end on 2026-12-08 (DHCP lease, pings replying, lwIP's receive
+// counter in the hundreds). Polled mode was tried on 2026-12-08 against the
+// receive fault described below and made no difference, so the reasoning above is
+// a reason to prefer polled mode on its own merits, NOT a diagnosis of anything --
+// flip it to false to test that path, but it fixes nothing known.
+// Back to true, 2026-12-08. It was briefly set false on the theory that the W5500's
+// level-sensitive INT was storming during setup() and wedging the board. That theory is
+// dead: the board was not hanging in initEthernet() at all -- the firmware's own
+// skip-after-failed-bringup check was firing on a false WDT_RESET reading, because
+// `picotool reboot` and a PlatformIO upload both reset the chip through the watchdog
+// hardware. Interrupt mode is the configuration proven to carry traffic, so the unjustified
+// change is reverted rather than left in.
+// FALSE, and this time for a measured reason rather than a guess.
+//
+// With an interrupt pin, eth.begin() attaches a **level-triggered, active-LOW** handler and
+// then re-enables interrupts while still inside begin(). If the W5500 already has a frame
+// waiting -- which on a live LAN it does, because begin() has just opened the MACRAW socket
+// -- INT is already low, the ISR re-enters forever and begin() never returns. The stage
+// beacon pinned it precisely: "stopped in: initEthernet after 0 loop iterations", repeatably,
+// on a busy LAN and never on a dead link.
+//
+// Polled mode was tried once before and dismissed because RX stayed at 0. That dismissal was
+// wrong: serviceEthernet() only called sys_check_timeouts() and never drained the chip, so
+// nothing was emptying it. It now calls eth.handlePackets() every loop, so polled mode has a
+// reader. See serviceEthernet().
+// TRUE again, 2026-12-08, because the reason for setting it false collapsed.
+//
+// It went false on the theory that eth.begin() attaches a level-triggered active-LOW handler
+// and storms inside begin() on a busy LAN. The beacon did say "stopped in: initEthernet",
+// repeatably -- but it said that in POLLED mode too, so the interrupt was never the cause.
+// The real cause was the SPI clock being set to 20 Hz instead of 20 MHz (see
+// initEthernet()), which made every driver frame read take seconds.
+//
+// With the clock fixed, interrupt mode is the library's intended path: it does not register
+// the core's background packet handler, and the ISR only masks the GPIO and defers the work
+// to the async context. Polled mode is left in as a switch, not a recommendation.
+#define ETHERNET_USE_INTERRUPT true
+
+// How long getEthernetRegisters holds the lwIP lock while sampling S0_RX_RSR.
+// Holding it is the point: the driver cannot consume frames meanwhile, so anything
+// arriving on the wire has to accumulate in the chip's own RX buffer. A max of 0
+// over this window, with traffic known to be on the wire, means the W5500 is not
+// receiving -- which is a different fault from the driver mishandling frames.
+#define ETHERNET_RX_PROBE_MS 1500
+
+// Bytes lifted off the socket per serviceNetworkApi() pass. The read runs with the
+// lwIP lock held, so this bounds how long that lock is held; whatever is left is
+// taken on the next pass. 256 is far more than a command line and far less than a
+// stall worth worrying about.
+#define NETWORK_READ_CHUNK_BYTES 256
+
+// --- Bring-up instrumentation, added 2026-12-08 ------------------------------
+// CPU-B wedges after a while on a live LAN: USB CDC keeps enumerating (that runs
+// from an IRQ) while the application stops answering, and recovery needs the
+// BOOTSEL button and a power cycle. It happens with the build that had already
+// served a full TCP test, so it is not specific to any one change, and guessing at
+// it twice has cost three button presses. These two turn guessing into measurement.
+//
+// The watchdog turns a hang into a self-reboot, so the board comes back on its own.
+// CAVEAT, and it matters: operations that block longer than the timeout -- hashing a
+// multi-megabyte upload, counting the lines of a big file -- will trip it, because
+// nothing feeds the watchdog inside those loops yet. Do not run a large file transfer
+// with this enabled until kicks are added there.
+#define CPUB_WATCHDOG_ENABLED true
+#define CPUB_WATCHDOG_TIMEOUT_MS 8000
+// The watchdog is armed at the START of setup(), not the end, because the hang that
+// prompted it happens *inside* setup() -- in or just after initEthernet(). Armed last it
+// could never fire, which is why the board had to be recovered with the button instead of
+// rebooting itself. setup() does genuinely slow work (SD init, sensor warm-up), so it gets
+// its own longer timeout and feeds the watchdog between steps.
+#define CPUB_WATCHDOG_SETUP_TIMEOUT_MS 8000
+// Boot once with Ethernet left off if the previous boot died while bringing it up.
+// Otherwise a hang inside initEthernet() reboots into the same hang forever and the board
+// never comes back at all.
+//
+// This deliberately does NOT key off getResetReason(). Both `picotool reboot` and a
+// PlatformIO upload reset the chip *through the watchdog hardware*, so a perfectly normal
+// software reboot can report WDT_RESET -- which would make this skip Ethernet forever and
+// look exactly like a hang that had been fixed. Instead a marker is written to RAM that
+// survives a reset, immediately before initEthernet(), and cleared immediately after. Seeing
+// it still set at boot is direct evidence that the previous boot did not get through, with
+// nothing inferred.
+#define ETHERNET_SKIP_AFTER_FAILED_BRINGUP true
+#define ETHERNET_BRINGUP_MARKER_MAGIC 0x5742554Eu   // "WBUN"
+
+// Which part of setup()/loop() was executing when the board last stopped. Written to RAM
+// that survives a reset, so after the watchdog reboots the board it can say where it died
+// instead of leaving it to be guessed. Bring-up instrumentation; remove with the watchdog.
+#define CPUB_STAGE_TRACKING_ENABLED true
+#define CPUB_STAGE_MARKER_MAGIC 0x53544731u   // "STG1"
+
+// Most bytes readFromCPUC() will consume in one loop() pass. The drain loop was
+// `while(available > 0)`, which at 2 Mbaud lets CPU-C feed bytes as fast as they are
+// consumed: the loop never exits, loop() never comes back round, and the watchdog reboots
+// the board. Same reasoning as the lwIP driver's own 10-packet starvation cap. Whatever is
+// left stays in the UART buffer and is taken on the next pass.
+#define CPUC_DRAIN_MAX_BYTES_PER_LOOP 512
+// Reported at boot and in getStatus. RP2350 reset-reason decoding is marked untested
+// in the core, so treat it as a strong hint, not proof -- but it separates the cases
+// that matter: WDT_RESET says the application hung, BROWNOUT_RESET or GLITCH_RESET
+// says the fault is power, not software, which after the R17 rework is worth ruling
+// out before any more firmware theories.
+//
+// Lets the TCP/UDP server be taken out without touching code, to answer the one
+// question that bisects this: does CPU-B survive on a live LAN with the W5500 link
+// and DHCP up but nothing listening?
+#define NETWORK_API_ENABLED true
+
+// Bytes coming back from CPU-A and CPU-C are mirrored to a network client a whole
+// line at a time, not a byte at a time: one locked lwIP call per line instead of per
+// byte. The buffer only has to hold a line, and a longer one is flushed in pieces.
+#define NETWORK_MIRROR_BUFFER_CHARS 1024
+
+// Whether CPU-A's passthrough output is mirrored to a network client as well as to USB.
+//
+// FALSE, and not a timid default. CPU-A is polled for status continuously, so mirroring it
+// streams grbl chatter at a network client that never asked for it, fills the one socket,
+// and then starves the JSON replies the app is actually waiting on -- which the app sees as
+// a dead link, so it drops and reconnects. CPU-C is different and stays mirrored: that is
+// how `"target":"cpuc"` replies and the layerComplete / programComplete / jobAborted events
+// get back, so it carries protocol, not chatter.
+//
+// The USB console mirror is unchanged. Turn this on to watch grbl over the network, knowing
+// it competes with the control traffic.
+#define NETWORK_MIRROR_CPUA_PASSTHROUGH false
+
 // Link-up phase only: the interface takes its address by DHCP and nothing
 // listens on it yet. When a static address and a port become settings they
 // belong in EEPROM -- but note that every EEPROM region is addressed as a
@@ -298,6 +445,30 @@ typedef struct {
 // the end or everything already stored on a board shifts and is invalidated.
 #define ETHERNET_DHCP true
 #define NETWORK_CHECK_DELAY 100
+
+// --- The network control API -------------------------------------------------
+// CPU-B serves the same newline-delimited JSON protocol it serves on USB, over
+// TCP. Nothing about the protocol changes: readFromNetwork() assembles lines the
+// way readFromUSB() does, and sendJsonResponse() picks the transport from
+// currentInputSource. Both transports can be live at once.
+#define NETWORK_API_TCP_PORT 8888
+// Exactly ONE client at a time, by decision. Over USB that was physically
+// guaranteed; over TCP it is not, and two operators commanding a 200 W laser
+// is not a failure mode worth having. A second connection is told why and
+// closed. Backlog 1 so lwIP stops queueing more than one pending client.
+#define NETWORK_API_MAX_CLIENTS 1
+#define NETWORK_API_BACKLOG 1
+// Discovery. The app broadcasts a serialPing to this UDP port and CPU-B answers
+// with its address, so the operator does not have to type an IP that DHCP can
+// move. Same discriminator the serial probe already uses ("from":"cpub"), so
+// the host-side logic is shared.
+#define NETWORK_DISCOVERY_UDP_PORT 8889
+#define NETWORK_DISCOVERY_PACKET_MAX 256
+// The client watchdog is shared with USB and is NOT per-transport: any byte from
+// any transport is a keep-alive (see SERIAL_API_PING_TIMEOUT_MS). A TCP client
+// going away therefore does not pause a running job instantly -- the 10 s timer
+// does it, exactly as a USB unplug always has. That keeps "both transports
+// connected" from needing any special case.
 
 
 

@@ -356,6 +356,7 @@ enum JsonValueGetType {
   GET_JOB_COUNT,
   GET_SPINDLE_TYPE,
   GET_NETWORK_STATUS,
+  GET_ETHERNET_REGISTERS,
   UNKNOWN_JSON_GET_TYPE
 };
 
@@ -396,6 +397,9 @@ enum JsonValueGetType {
 #define JSON_VALUE_GET_JOB_COUNT_STR "getJobCount"
 #define JSON_VALUE_GET_SPINDLE_TYPE_STR "getSpindleType"
 #define JSON_VALUE_GET_NETWORK_STATUS_STR "getNetworkStatus"
+// Raw W5500 register dump. A diagnostic, not part of the machine API: it answers
+// "is the chip receiving at all", which linkUp and packetsReceived together cannot.
+#define JSON_VALUE_GET_ETHERNET_REGISTERS_STR "getEthernetRegisters"
 
 //values for JSON_KEY_SET_TYPE
 enum JsonValueSetType {
@@ -487,6 +491,12 @@ enum JsonValueSetType {
 #define JSON_KEY_ETHERNET_MAC_STR "macAddress"
 #define JSON_KEY_ETHERNET_PACKETS_RECEIVED_STR "packetsReceived"
 #define JSON_KEY_ETHERNET_PACKETS_SENT_STR "packetsSent"
+// The network control API, reported alongside the link so one query answers both
+// "is the wire up" and "is anything served on it".
+#define JSON_KEY_NETWORK_API_LISTENING_STR "networkApiListening"
+#define JSON_KEY_NETWORK_API_PORT_STR "networkApiPort"
+#define JSON_KEY_NETWORK_API_CLIENT_STR "networkApiClientConnected"
+#define JSON_KEY_LAST_RESET_REASON_STR "lastResetReason"
 #define JSON_KEY_SD_CARD_CONNECTED_STR "sdCardConnected"
 #define JSON_KEY_HOMED_SINCE_POWER_ON_STR "homedSincePowerOn"
 #define JSON_KEY_FILE_LIST_STR "fileList"
@@ -613,6 +623,12 @@ enum JsonValueSetType {
 #define JSON_VALUE_ERROR_UNKNOWN_JSON_COMMAND_TYPE_STR "unknownJsonCommandType"
 #define JSON_VALUE_ERROR_MISSING_JSON_KEY_STR "missingJsonKey"
 #define JSON_VALUE_ERROR_LINE_TOO_LONG_STR "lineTooLong"
+// Refusal sent to a SECOND network client. Exactly one at a time, by decision:
+// over USB that was physically guaranteed, over TCP it is not, and two operators
+// commanding a 200 W laser is not a failure mode worth having. The second client
+// is told why rather than silently dropped, because a connection that is just
+// closed on cannot be told apart from a machine that is not there.
+#define JSON_VALUE_ERROR_NETWORK_CLIENT_BUSY_STR "networkClientAlreadyConnected"
 #define JSON_VALUE_ERROR_FILE_CREATION_FAILED_STR "fileCreationFailed"
 #define JSON_VALUE_ERROR_FILE_RENAME_FAILED_STR "fileRenameFailed"
 #define JSON_VALUE_ERROR_FILE_DIMENSIONS_EXCEEDED_STR "fileDimensionsExceeded"

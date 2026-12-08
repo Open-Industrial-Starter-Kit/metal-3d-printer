@@ -1847,7 +1847,7 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 
 **Response example:**
 ```json
-{"result":"success","machineStatus":"Idle","probeTriggered":false,"laserSensorEnabled":false,"distanceLaserSensorConnected":true,"sdCardConnected":true,"homedSincePowerOn":true,"doorOpen":false,"fileOpened":true,"jobRunning":false,"dryRunEnabled":false,"dryRunActive":false,"procedureBusy":false,"jobPaused":false,"jobResuming":false,"fileTransferInProgress":false,"fileDownloadInProgress":false,"openedFileName":"job.nc"}
+{"result":"success","machineStatus":"Idle","probeTriggered":false,"laserSensorEnabled":false,"distanceLaserSensorConnected":true,"sdCardConnected":true,"homedSincePowerOn":true,"doorOpen":false,"fileOpened":true,"jobRunning":false,"dryRunEnabled":false,"dryRunActive":false,"procedureBusy":false,"jobPaused":false,"jobResuming":false,"fileTransferInProgress":false,"fileDownloadInProgress":false,"openedFileName":"job.nc","lastResetReason":"powerOn"}
 ```
 
 **Behavior:**
@@ -1877,6 +1877,17 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 - `fileTransferInProgress` is true during upload-to-SD sessions.
 - `fileDownloadInProgress` is true during download-from-SD sessions.
 - `openedFileName` is included only when an execution file is currently open.
+- `lastResetReason` is why the board last restarted, read once at boot before anything can
+  overwrite it. One of `powerOn`, `runPin`, `software`, `watchdog`, `debug`, `supplyGlitch`,
+  `brownout` or `unknown`. It is worth checking after any unexpected reconnect, because over
+  Ethernet a reboot is indistinguishable from a dropped link until you ask:
+  - `watchdog` — the application stopped feeding the watchdog and was rebooted. Something hung.
+  - `brownout` or `supplyGlitch` — the 5 V/3.3 V supply dipped. That is a hardware fault, not a
+    firmware one; see [V2_ERRATA.md](../../pcb/V2_ERRATA.md) before looking at code.
+  - `powerOn` — a normal cold start.
+
+  RP2350 reset-reason decoding is marked untested in the Arduino-Pico core, so treat it as a
+  strong hint rather than proof.
 
 ### 7.1.1 `positions`
 
@@ -2477,14 +2488,16 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 {"result":"success","ethernetStarted":true,"linkUp":true,"hasAddress":true,"dhcp":true,
  "ipAddress":"192.168.1.57","subnetMask":"255.255.255.0","gateway":"192.168.1.1",
  "dns":"192.168.1.1","macAddress":"02:65:35:A4:8D:02",
- "packetsReceived":42,"packetsSent":7,"phyConfig":191}
+ "packetsReceived":42,"packetsSent":7,"phyConfig":191,
+ "networkApiListening":true,"networkApiPort":8888,"networkApiClientConnected":true}
 ```
 
 **Response example (no cable):**
 ```json
 {"result":"success","ethernetStarted":true,"linkUp":false,"hasAddress":false,"dhcp":true,
  "ipAddress":"0.0.0.0","subnetMask":"0.0.0.0","gateway":"0.0.0.0","dns":"0.0.0.0",
- "macAddress":"02:65:35:A4:8D:02","packetsReceived":0,"packetsSent":4,"phyConfig":186}
+ "macAddress":"02:65:35:A4:8D:02","packetsReceived":0,"packetsSent":4,"phyConfig":186,
+ "networkApiListening":true,"networkApiPort":8888,"networkApiClientConnected":false}
 ```
 
 **Notes:**
@@ -2507,7 +2520,13 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
   ID, so a machine keeps one address, and one DHCP lease, across reflashes, and two boards
   on the same network cannot collide.
 - `packetsReceived` / `packetsSent` are lwIP's counters. They are the quickest way to tell
-  a silent link from a live one while nothing yet listens on the address.
+  a silent link from a live one.
+- `networkApiListening` / `networkApiPort` / `networkApiClientConnected` describe the
+  **control API served on the link** (section 12), which is a separate question from
+  whether the link works. `networkApiListening` is true once the listener is bound, which
+  happens at boot and does **not** wait for DHCP — so it can be true while `hasAddress` is
+  still false, and that is not a fault. `networkApiClientConnected` is the single client
+  slot: true means a second connection will be refused.
 - `phyConfig` is the W5500's `PHYCFGR` register, raw, because it separates faults that
   `linkUp` alone cannot. Bit 0 `LNK`, bit 1 `SPD` (1 = 100 Mbps), bit 2 `DPX` (1 = full),
   bits 5-3 `OPMDC`, bit 6 `OPMD`, bit 7 `RST`. A working link reads **191** (`0xBF`):
@@ -2751,15 +2770,153 @@ for USB serial, but it was never enabled and has been deleted.
 
 ---
 
-## 12. WebSocket transport
+### 7.34 `getEthernetRegisters`
 
-> **Not available on Control Board V2.** This section describes the ESP32-C3 WiFi
-> co-processor used by the Piccola CNC. This board has no radio of any kind — networking
-> is a wired W5500 Ethernet controller on CPU-B's SPI0. That controller now comes up at
-> boot and takes an address by DHCP (see 7.33 `getNetworkStatus`), but **nothing listens
-> on it**: `sendJsonResponse()` still has only the USB branch. The section is kept for
-> reference because parts of the websocket plumbing still exist in the firmware, and
-> because the receive path described here is the shape the Ethernet one will take.
+A bring-up diagnostic, not part of the machine API. It reads the W5500's own registers
+straight off SPI and answers the one question `linkUp` and `packetsReceived` cannot between
+them: **is the chip receiving frames at all?**
+
+**Request:** `{"type":"get","getType":"getEthernetRegisters"}`
+
+| Field | Healthy | Meaning |
+| --- | --- | --- |
+| `versionr` | `4` | the chip is answering SPI correctly |
+| `phycfgr` | `191` (`0xBF`) | link up, 100BASE-TX full duplex |
+| `s0mr` | `4` | socket 0 in MACRAW. Bit 7 is the MAC filter, so `4` means **promiscuous** |
+| `s0sr` | `66` (`0x42`) | `SOCK_MACRAW` — the socket really is open |
+| `s0rxbufkb` | `16` | socket 0's RX buffer allocation, in KB |
+| `s0rxrsr` | varies | **bytes waiting in the chip's RX buffer** |
+| `rxProbeMax` | `> 0` | the highest `s0rxrsr` seen during the probe |
+
+`rxProbeMax` is the useful one. The reply is produced with the **lwIP lock held** for
+`ETHERNET_RX_PROBE_MS` (1500 ms) while `s0rxrsr` is sampled as fast as SPI allows — around
+167,000 times. Holding the lock is the whole point: the driver cannot drain the buffer
+meanwhile, so any frame arriving on the wire has nowhere to go but `s0rxrsr`. Put known
+traffic on the LAN (`ping` a few addresses, or just a broadcast) while the probe runs.
+
+- **`rxProbeMax` > 0** — the chip receives. Any remaining fault is in the driver, lwIP or
+  this firmware.
+- **`rxProbeMax` == 0 with `phycfgr` 191** — the chip is **deaf**, and nothing above it can
+  be at fault. Note that negotiating 100BASE-TX full duplex itself proves the receiver works
+  for link pulses, so "link up, nothing received" is a physical-layer fault that link status
+  cannot see: suspect the cable (a split or damaged pair gives exactly this), the switch
+  port, then the board's RX analogue path — R132/R134, C59/C61, the R124/R125 bias, and the
+  R119/R120 + C58 termination.
+
+It costs 1.5 s of held lwIP lock, so it delays DHCP timers by that much. Harmless, but it is
+a diagnostic and not something to poll.
+
+---
+
+## 12. Network transport
+
+CPU-B serves **the same API documented above** over TCP, as well as over USB. The protocol
+does not change at all: newline-delimited JSON, one object per line, same requests, same
+replies. A client connects and talks exactly as it would down the USB port.
+
+| | |
+| --- | --- |
+| **TCP port** | `8888` (`NETWORK_API_TCP_PORT`) |
+| **Discovery** | UDP `8889` (`NETWORK_DISCOVERY_UDP_PORT`) |
+| **Clients** | **Exactly one at a time** |
+| **Framing** | `\r\n`-terminated JSON, identical to USB |
+| **Authentication** | **None** |
+
+**Both transports are live at once and neither excludes the other.** USB stays the
+recovery route when the network is misconfigured, and it is the only one that can carry
+the 1200-baud reboot touch. Replies go back out on whichever transport asked: every reply
+already left through `sendJsonResponse()`, which switches on `currentInputSource`, and the
+deferred paths (`fileTransferInputSource`, `homingInputSource`, `resumeInputSource`)
+already remember which transport to answer on when an event lands seconds later.
+
+**One client, deliberately.** Over USB that was physically guaranteed; over TCP it is not,
+and two operators commanding a 200 W laser is not a failure mode worth having. A second
+connection is answered with
+`{"result":"failure","error":"networkClientAlreadyConnected","from":"cpub"}` and then
+closed — told why rather than dropped, because a connection that is merely closed on
+cannot be distinguished from a machine that is not there.
+
+**Discovery.** Broadcast any datagram containing `serialPing` to UDP 8889 and CPU-B answers
+with its address and TCP port:
+
+```json
+{"result":"success","from":"cpub","ipAddress":"192.168.1.57","tcpPort":8888,"clientConnected":false}
+```
+
+That is the same message the app already sends down every serial port, and the reply
+carries the same `"from":"cpub"` discriminator that stops a host adopting CPU-C by mistake
+— so one discovery message covers both transports. Prefer the address the datagram *came
+from* over the one it advertises: behind a second interface the advertised address can be
+the unreachable one.
+
+**The client watchdog is shared, not per-transport.** Any byte from any transport refreshes
+it, and `SERIAL_API_PING_TIMEOUT_MS` (10 s) of total silence pauses a running job through
+grblHAL's safety door, exactly as a USB unplug always has. So a TCP client vanishing does
+not pause a job the instant its socket dies — the timer does it — and "USB also connected"
+needs no special case. A half-open TCP connection cannot therefore leave the machine
+believing in a client that is gone.
+
+**`TCP_NODELAY` is set on both ends.** Nagle would hold a small write back by up to ~40 ms;
+press-and-hold jogging streams one small object per step and has a 350 ms keep-alive, so
+that delay is felt at the handset.
+
+**There is no authentication.** Anyone who can reach the machine on the network can command
+it. Keep it on a network where that is acceptable.
+
+**CPU-A and CPU-C traffic is mirrored to the network client too.** Bytes coming back from
+either sub-processor have always been echoed to the USB console; they are now also sent to a
+connected TCP client, so `"target":"cpuc"` requests get their replies and the unsolicited
+events (`layerComplete`, `programComplete`, `jobAborted`) arrive over Ethernet as well.
+
+The mirror sends **a whole line at a time**, not a byte at a time. That is not an
+optimisation detail, it is what keeps the stream parseable:
+
+- One locked lwIP call per line instead of per byte.
+- CPU-C terminates its JSON with `\r\n`, and the handler that runs on the `\n` may emit JSON
+  of its own. A buffer left part-full at that moment would put the new reply *inside* the
+  previous object and glue two objects onto one line — which is exactly the failure the USB
+  echo is careful to avoid, for the same reason. So everything that writes to the client
+  flushes the mirror first.
+- With no client connected the mirror returns before touching lwIP at all, and any pending
+  part-line is dropped rather than held, so a long USB-only session cannot emit a stale
+  fragment to whoever connects next.
+
+**`NETWORK_API_ENABLED`** (`Config.h`) takes the TCP and UDP servers out without touching the
+link or DHCP. It exists to bisect: it answers "does CPU-B survive on a live LAN with the
+W5500 up but nothing listening?" without needing a code change.
+
+#### The CPU-B watchdog
+
+`CPUB_WATCHDOG_ENABLED` arms the RP2350 hardware watchdog with an
+`CPUB_WATCHDOG_TIMEOUT_MS` (8 s) timeout, started as the last statement of `setup()` and fed
+at the top of `loop()`. If `loop()` stops, the board reboots itself and reports
+`"lastResetReason":"watchdog"` instead of sitting there needing the BOOTSEL button and a 24 V
+power cycle. It was added as a bring-up aid while an intermittent hang on a live LAN was
+being chased, and it is one `false` away from gone.
+
+**Know what it costs before leaving it on.** A watchdog reboot mid-job loses the job state
+and drops the link — it does not resume where it left off. And any loop that legitimately
+runs longer than the timeout must feed it, or the watchdog turns a working feature into a
+reboot. Three do, and all three call `feedCpubWatchdog()`:
+
+| Loop | Why it is slow |
+| --- | --- |
+| Upload write-and-hash | Walks and SHA-256s the whole uploaded file — minutes for a large one |
+| Routed-job counting pass | Reads every line of the file to size the job |
+| Routed-job sending pass | Reads every line again to stream it to CPU-C |
+
+Only feed it where the long work is real and *progressing*. Never feed it inside a wait for
+something that may never arrive — that wait is precisely what the watchdog is there to catch.
+
+---
+
+### Inherited ESP32-C3 WebSocket reference (NOT on Control Board V2)
+
+> Everything from 12.1 down describes the ESP32-C3 WiFi co-processor used by the **Piccola
+> CNC**, not this board. Control Board V2 has no radio of any kind. It is kept because
+> parts of the websocket plumbing still exist in the firmware — the `~7 KB` chunk ceiling
+> quoted elsewhere is its reassembly buffer, not a limit of the Ethernet path, whose real
+> constraint is `LINE_BUFFER_CHARACTERS` (5000).
 
 ### 12.1 Overview
 

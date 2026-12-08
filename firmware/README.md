@@ -100,7 +100,7 @@ belongs to another function.
 | --- | --- | --- |
 | 1 | Strip to this board: no WiFi, no ESP32-C3, no hardware this machine does not have | done |
 | 2 | SD card on SPI1 | working on hardware |
-| 3 | W5500 Ethernet as the network transport | link and DHCP proven on hardware; nothing listens on the address yet |
+| 3 | W5500 Ethernet as the network transport | **done in firmware**: the JSON API is served on TCP 8888 alongside USB; proven end to end on loopback, not yet on the wire |
 
 #### What phase 1 changed
 
@@ -121,15 +121,38 @@ belongs to another function.
 Every pin the firmware declares has been cross-checked against the CPU-B
 netlist of the schematic: 23 pins, no conflicts.
 
-#### What phase 3 has so far
+#### What phase 3 has
 
-The W5500 comes up at boot, negotiates and takes an address. Nothing listens on it yet:
-`sendJsonResponse()` still has only its USB branch, so the interface coming up cannot
-change how any command behaves. `getNetworkStatus` reports what the hardware is doing.
+**The link.** Proven on hardware 2026-12-08: `linkUp` true, `phyConfig` **0xBF** —
+auto-negotiated to 100BASE-TX full duplex — and DHCP completed against a Windows ICS host
+(`192.168.137.x/24`), with lwIP's receive counter climbing into the hundreds. Getting there
+took three separate fixes, two of them hardware; see **[pcb/V2_ERRATA.md](../pcb/V2_ERRATA.md)**.
 
-Proven on hardware 2026-12-08: `linkUp` true, `phyConfig` **0xBF** — auto-negotiated to
-100BASE-TX full duplex — and DHCP completed against a Windows ICS host
-(`192.168.137.x/24`), with lwIP's receive counter climbing into the hundreds.
+**The transport.** CPU-B now serves the whole JSON API over TCP as well as USB, on port
+8888, with UDP discovery on 8889 and exactly one client at a time. The protocol is
+unchanged — newline-delimited JSON either way — because every reply already left through
+`sendJsonResponse()`, which picks its transport from `currentInputSource`. Full behaviour is
+in **[CPU-B/README.md §12](CPU-B/README.md)**.
+
+Both transports are live simultaneously, and the client watchdog is shared rather than
+per-transport: any byte from either refreshes it, so "USB also connected" needs no special
+case and a half-open socket cannot leave the machine believing in a client that has gone.
+
+**What is proven, and what is not.** The firmware builds, flashes and reports
+`networkApiListening` true, and the USB path is unaffected. The host side — discovery,
+connect, framing, the one-client refusal, and the serial-first transport policy — is proven
+against a loopback stand-in for CPU-B.
+
+**Blocked on hardware, not firmware.** On the router link the W5500 negotiates 100BASE-TX
+full duplex and receives **nothing**: `getEthernetRegisters` (CPU-B README 7.34) reports
+`s0sr` 0x42 with the MAC filter clear and 16 KB of free buffer, while `rxProbeMax` stays 0
+across 167,410 samples of the chip's own `S0_RX_RSR` taken with the lwIP lock **held**, so
+the driver could not drain it, under deliberate broadcast traffic. The chip is deaf. That
+excludes the driver, lwIP, the interrupt and this firmware — and since negotiating full
+duplex proves the receiver handles link pulses, it is a physical-layer fault `linkUp` cannot
+see. Suspect the cable first (a split pair gives exactly this), then the switch port, then
+the board's RX analogue path. Polled mode (`ETHERNET_USE_INTERRUPT false`) was tried and
+changed nothing; do not expect it to.
 
 Wiring, read off sheets 1 and 3 of the schematic and confirmed by the chip answering.
 Every line goes through a 0 Ω link, all populated:
@@ -227,10 +250,11 @@ are parked, and removing them is a separate job from making the firmware safe
 to run.
 
 `sendJsonResponse()` is the single point where a response leaves CPU-B, and it
-selects the transport from `currentInputSource`. Adding the Ethernet path in
-phase 3 means adding a branch there and a receive function that mirrors the old
-WebSocket one: set `currentInputSource`, deserialize into `receivedJsonBuffer`,
-then call `handleJson()` or `handleRawPassthroughLine()`.
+selects the transport from `currentInputSource`. That is exactly what the Ethernet
+path turned out to need: one branch there, plus `serviceNetworkApi()` as the
+receive function mirroring `readFromUSB()` — set `currentInputSource`, deserialize
+into `receivedJsonBuffer`, then call `handleJson()` or
+`handleRawPassthroughLine()`. 229 reply sites and 72 print sites were untouched.
 
 For driving grblHAL while CPU-B is still being ported, the passthrough test in
 **[test/CPU-B_passthrough](test/CPU-B_passthrough)** bridges the CPU-B USB-C
