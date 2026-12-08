@@ -3,8 +3,7 @@ ui/app_menu.py
 Hamburger (sandwich) app menu — a 1:1 port of the mobile app's menu sheet.
 
 Organisation mirrors the Android App.tsx menu exactly:
-  • Hardware settings  -> sub-sheet (probe height,
-    probe height, steps-per-mm calculator)
+  • Controller UF2 mode -> reboots the controller into UF2 flashing mode
   • Machine info       -> sub-sheet (sensors, firmware, usage, job history)
   • Firmware debugging -> sub-sheet (one switch per firmware debug option)
   • Version footer
@@ -13,12 +12,11 @@ Organisation mirrors the Android App.tsx menu exactly:
 from PySide6.QtCore import Qt, QSettings, QTimer, QPoint, QProcess
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel, QPushButton,
-    QLineEdit, QScrollArea, QFrame, QAbstractScrollArea, QButtonGroup,
+    QScrollArea, QFrame, QAbstractScrollArea,
 )
 from PySide6.QtGui import QCursor
 
-from ui.theme import (WHITE, LIGHT, PANEL, BORDER, TXT, TXT2, TXT3, NAVY, RUN_C,
-                      WARN_C)
+from ui.theme import WHITE, LIGHT, BORDER, TXT, TXT2, TXT3, NAVY
 from ui.widgets import lbl, hline, toggle_switch
 from ui.scale import fs, px, bind, autoscale
 from ui import icons
@@ -163,522 +161,6 @@ class _Sheet(QDialog):
             self.move(g.center().x() - self.width() // 2,
                       g.center().y() - self.height() // 2)
 
-
-def _style_line_edit(le: QLineEdit) -> None:
-    """House style for a QLineEdit. It lived on the WLAN settings sheet as a
-    static method until that sheet was removed; it was never WiFi-specific."""
-    def _style(x):
-        x.setFixedHeight(px(40))
-        x.setStyleSheet(
-            f"background: {LIGHT}; border: 1px solid {BORDER}; "
-            f"border-radius: {px(8)}px; padding: {px(4)}px {px(10)}px; "
-            f"font-size: {fs(14)}px; color: {TXT};"
-        )
-    autoscale(le, _style)
-
-
-# ── Hardware-settings sub-sheet ───────────────────────────────────────────────
-
-class HardwareSettingsDialog(_Sheet):
-    """Sub-sheet: probe height and the steps-per-mm calculator.
-
-    It used to carry two desktop-only switches, Sound and Notifications, which
-    are gone. They were the only writers of `soundEnabled` and
-    `notificationsEnabled` and there were no readers anywhere in the app: the
-    desktop build plays no sound and raises no notification, so both switches
-    stored a preference that nothing ever consulted. Every row left here talks
-    to the machine.
-
-    The stored keys are left where they are rather than deleted. They are inert
-    either way, and clearing settings a user set is not this dialog's business."""
-
-    def __init__(self, conn, parent=None):
-        super().__init__(parent, width=420)
-        self._conn = conn
-        self.add_close_header("Hardware settings")
-
-        connected = conn.is_serial_connected or conn.is_offline_link
-
-        self._probe_h = _row_button(self._probe_height_text(), "Edit",
-                                    icon_name="settings")
-        self._probe_h.setEnabled(connected)
-        self._probe_h.clicked.connect(self._edit_probe_height)
-        self._lay.addWidget(self._probe_h)
-
-        self._steps = _row_button("Steps per mm", "Calibrate",
-                                  icon_name="settings")
-        self._steps.setEnabled(connected)
-        self._steps.clicked.connect(self._open_steps_per_mm)
-        self._lay.addWidget(self._steps)
-
-        # Controller UF2 mode. Gated on the USB link, not on `connected`: over
-        # the machine may not be on this computer's USB at all, so picotool
-        # cannot see it however well the app is talking to it — and a button
-        # that answers "no device found" to a connected machine is worse than
-        # one that is plainly unavailable. Also refused while a job is running
-        # or paused: this reboots the board that is streaming the job, and it
-        # would walk away from a spinning tool mid-cut.
-        self._uf2 = _row_button("Controller UF2 mode", "Reboot",
-                                icon_name="settings")
-        self._uf2.clicked.connect(self._enter_uf2)
-        self._lay.addWidget(self._uf2)
-        self._sync_uf2()
-
-        bind(self, self._apply_scale)
-
-        conn.machine_flags_changed.connect(self._on_flags)
-        conn.machine_info_changed.connect(self._on_info)
-        conn.get("getProbeHeight")
-
-    def done(self, r):
-        if not getattr(self, "_disconnected", False):
-            self._disconnected = True
-            for sig, slot in ((self._conn.machine_flags_changed, self._on_flags),
-                              (self._conn.machine_info_changed, self._on_info)):
-                try:
-                    sig.disconnect(slot)
-                except (RuntimeError, TypeError):
-                    pass
-        super().done(r)
-
-    def _on_flags(self, flags: dict) -> None:
-        if "jobRunning" in flags or "jobPaused" in flags:
-            self._sync_uf2()
-
-    def _on_info(self, info: dict) -> None:
-        if "probeHeight" in info:
-            self._probe_h._value_lbl.setText(self._probe_height_text())
-
-    def _probe_height_text(self) -> str:
-        v = self._conn.machine_info().get("probeHeight")
-        try:
-            return f"Probe Height ({float(v):g} mm)"
-        except (TypeError, ValueError):
-            return "Probe Height"
-
-    def _edit_probe_height(self) -> None:
-        from ui.pages.dialogs import TextInputDialog
-        host = self.parent()
-        cur = self._conn.machine_info().get("probeHeight")
-        try:
-            initial = f"{float(cur):g}"
-        except (TypeError, ValueError):
-            initial = "14.0"
-        self.accept()
-
-        class _ProbeHeightDialog(TextInputDialog):
-            """Same input dialog, taller so the multi-line notice fits."""
-
-            def __init__(self, *args, **kwargs):
-                super().__init__(*args, **kwargs)
-                # The notice label sits right under the title in the layout.
-                self._v.itemAt(1).widget().setWordWrap(True)
-
-            def _apply_scale(self, *_):
-                super()._apply_scale()
-                self.setFixedSize(px(420), px(300))
-
-        dlg = _ProbeHeightDialog(
-            "Probe Height",
-            "Thickness of the touch plate used when probing job Z zero. "
-            "An incorrect value will offset every Z zero set with the probe. "
-            "Measure your touch plate before changing it.",
-            initial=initial, suffix="mm", parent=host)
-        if dlg.exec():
-            try:
-                v = float(dlg.text().replace(",", "."))
-            except ValueError:
-                return
-            # Firmware rejects <= 0 (it is a physical plate thickness).
-            if 1 <= v <= 50:
-                self._conn.set("setProbeHeight", probeHeight=v)
-
-    def _open_steps_per_mm(self) -> None:
-        host = self.parent()
-        self.accept()
-        StepsPerMmDialog(self._conn, parent=host).show()
-
-    # ── Controller UF2 mode ───────────────────────────────────────────────
-
-    def _uf2_blocked_reason(self) -> str:
-        """Why the UF2 row is unavailable, or "" when it is available."""
-        flags = self._conn.flags()
-        if flags.get("jobRunning") or flags.get("jobPaused"):
-            return ("A job is running or paused. Rebooting the controller now "
-                    "would abandon it mid-job.")
-        if not self._conn.is_serial_connected:
-            return ("The machine is not connected over USB. picotool talks to "
-                    "the controller over the cable, so a cableless connection is "
-                    "not enough.")
-        return ""
-
-    def _sync_uf2(self) -> None:
-        reason = self._uf2_blocked_reason()
-        self._uf2.setEnabled(not reason)
-        self._uf2.setToolTip(reason)
-
-    def _enter_uf2(self) -> None:
-        from ui.pages.dialogs import ConfirmDialog, InfoDialog
-        from ui import uf2_boot
-
-        host = self.parent()
-        reason = self._uf2_blocked_reason()
-        if reason:                       # the row is disabled, but be certain
-            InfoDialog("Cannot enter UF2 mode", reason, parent=host,
-                       success=False).exec()
-            return
-
-        port = self._conn.serial_port()
-        self.accept()
-        if not ConfirmDialog(
-                "Enter UF2 mode?",
-                "The controller restarts into UF2 flashing mode and appears as "
-                "a drive on this computer.\n\n"
-                "It disconnects from the app and STAYS disconnected — there is "
-                "no firmware running to answer. The machine comes back only "
-                "after you flash a .uf2 onto that drive, or power-cycle it.",
-                parent=host).exec():
-            return
-
-        # The touch has to hold the port itself, and the discovery loop would
-        # otherwise reopen it from its own thread mid-way. Handed back either
-        # way: after a successful reboot there is nothing to find until the
-        # board is flashed, and after a failed one the machine is still there
-        # and the app should reconnect to it.
-        self._conn.release_serial()
-        if port:
-            rebooted, detail = uf2_boot.touch_to_uf2(port)
-        else:
-            rebooted, detail = False, "the serial port is not known"
-        self._conn.resume_serial()
-
-        if rebooted:
-            InfoDialog("UF2 mode", uf2_boot.SUCCESS_TEXT, parent=host,
-                       success=True).exec()
-            return
-
-        # The serial route could not even open the port — something else is
-        # holding it. picotool reaches the board through a different USB
-        # interface, so it is worth a try when it is installed.
-        tool = uf2_boot.find_picotool()
-        if tool is None:
-            InfoDialog(
-                "Could not enter UF2 mode",
-                "The app could not open the controller's port to reboot it:\n"
-                "%s\n\nClose anything else using %s and try again.\n\n"
-                "picotool is the other way in, but it is not installed here. "
-                "%s" % (detail, port or "the port", uf2_boot.install_hint()),
-                parent=host, success=False).exec()
-            return
-
-        proc = QProcess(host)
-        proc.setProgram(tool)
-        proc.setArguments(list(uf2_boot.REBOOT_ARGS))
-        proc.setProcessChannelMode(QProcess.MergedChannels)
-
-        def _finished(code, _status):
-            out = bytes(proc.readAll()).decode("utf-8", "replace")
-            good, msg = uf2_boot.describe_result(code, out)
-            InfoDialog("UF2 mode" if good else "Could not enter UF2 mode",
-                       msg, parent=host, success=good).exec()
-            proc.deleteLater()
-
-        def _failed(_err):
-            InfoDialog("Could not run picotool",
-                       "picotool was found at %s but would not start.\n\n%s"
-                       % (tool, uf2_boot.install_hint()),
-                       parent=host, success=False).exec()
-            proc.deleteLater()
-
-        proc.finished.connect(_finished)
-        proc.errorOccurred.connect(_failed)
-        proc.start()
-
-
-# ── Steps-per-mm calculator ───────────────────────────────────────────────────
-
-class StepsPerMmDialog(_Sheet):
-    """Sub-sheet: recalibrate an axis's steps/mm from a test move.
-
-    The current values are GRBL's $100 / $101 / $102 (X / Y / Z), read with
-    `$$` when the sheet opens. The user moves or cuts a known distance,
-    measures what the machine actually did, and the new value is
-
-        new = current × commanded / measured
-
-    written back unrounded as `$10N=<new>`. A `$$` re-read after the write is
-    what confirms it, rather than trusting the `ok`.
-
-    GRBL only accepts `$` writes in Idle or Alarm, so saving is refused while
-    the machine is doing anything else."""
-
-    _AXES = (("X", 100), ("Y", 101), ("Z", 102))
-
-    #: A test move off by more than this is not a steps/mm problem.
-    _MECHANICS_WARN_MM = 0.5
-
-    def __init__(self, conn, parent=None):
-        super().__init__(parent, width=440)
-        self._conn = conn
-        self._pending_write: tuple[int, float] | None = None
-        self.add_close_header("Steps per mm")
-
-        # Axis selector
-        axes = QHBoxLayout()
-        self._axis_group = QButtonGroup(self)
-        self._axis_btns = []
-        for i, (name, _n) in enumerate(self._AXES):
-            b = QPushButton(name)
-            b.setObjectName("axisBtn")
-            b.setCheckable(True)
-            b.setCursor(QCursor(Qt.PointingHandCursor))
-            self._axis_group.addButton(b, i)
-            self._axis_btns.append(b)
-            axes.addWidget(b)
-        self._axis_btns[0].setChecked(True)
-        self._axis_group.idClicked.connect(lambda _i: self._on_axis())
-        self._lay.addLayout(axes)
-
-        self._current_lbl = lbl("", sz=13, color=TXT)
-        self._lay.addWidget(self._current_lbl)
-
-        self._lay.addWidget(lbl("Commanded distance (mm)", sz=12, color=TXT2))
-        self._commanded = QLineEdit()
-        self._commanded.setPlaceholderText("e.g. 100")
-        _style_line_edit(self._commanded)
-        self._lay.addWidget(self._commanded)
-
-        self._lay.addWidget(lbl("Measured distance (mm)", sz=12, color=TXT2))
-        self._measured = QLineEdit()
-        self._measured.setPlaceholderText("What the machine actually moved")
-        _style_line_edit(self._measured)
-        self._lay.addWidget(self._measured)
-
-        hint = lbl("Any distance works, but the longer the distance, the more "
-                   "accurate the result.", sz=12, color=TXT2)
-        hint.setWordWrap(True)
-        self._lay.addWidget(hint)
-
-        self._result_lbl = lbl("", sz=14, bold=True, color=TXT)
-        self._result_lbl.setWordWrap(True)
-        self._lay.addWidget(self._result_lbl)
-
-        self._warn_lbl = lbl("", sz=12, color=WARN_C)
-        self._warn_lbl.setWordWrap(True)
-        self._warn_lbl.hide()
-        self._lay.addWidget(self._warn_lbl)
-
-        self._status_lbl = lbl("", sz=12, color=TXT2)
-        self._status_lbl.setWordWrap(True)
-        self._status_lbl.hide()
-        self._lay.addWidget(self._status_lbl)
-
-        btns = QHBoxLayout()
-        btns.addStretch()
-        self._save = QPushButton("save")
-        self._save.setCursor(QCursor(Qt.PointingHandCursor))
-        self._save.clicked.connect(self._write)
-        btns.addWidget(self._save)
-        btns.addStretch()
-        self._lay.addLayout(btns)
-
-        self._commanded.textChanged.connect(self._recalc)
-        self._measured.textChanged.connect(self._recalc)
-
-        bind(self, self._apply_scale)
-
-        conn.grbl_setting_received.connect(self._on_setting)
-        conn.machine_status_changed.connect(self._on_status)
-        conn.machine_flags_changed.connect(self._on_flags)
-        conn.request_grbl_settings()
-        # The opening read can be lost the same way as a confirm read (see
-        # _write); ask again if nothing has arrived.
-        QTimer.singleShot(1500, self, self._retry_initial_read)
-        self._on_axis()
-
-    def _retry_initial_read(self) -> None:
-        if self._current() is None:
-            self._conn.request_grbl_settings()
-
-    def done(self, r):
-        if not getattr(self, "_disconnected", False):
-            self._disconnected = True
-            for sig, slot in ((self._conn.grbl_setting_received, self._on_setting),
-                              (self._conn.machine_status_changed, self._on_status),
-                              (self._conn.machine_flags_changed, self._on_flags)):
-                try:
-                    sig.disconnect(slot)
-                except (RuntimeError, TypeError):
-                    pass
-        super().done(r)
-
-    def _apply_scale(self, *_):
-        super()._apply_scale()
-        for b in self._axis_btns:
-            b.setFixedHeight(px(38))
-            b.setStyleSheet(f"""
-                #axisBtn {{ background: {LIGHT}; border: 1px solid {BORDER};
-                            border-radius: {px(8)}px; font-size: {fs(14)}px;
-                            color: {TXT}; }}
-                #axisBtn:hover {{ background: #E4E4E4; }}
-                #axisBtn:checked {{ background: {NAVY}; border-color: {NAVY};
-                                    color: white; }}
-            """)
-        self._save.setFixedSize(px(110), px(42))
-        self._save.setStyleSheet(f"""
-            QPushButton {{ background: {NAVY}; border: none; border-radius: {px(10)}px;
-                           color: white; font-size: {fs(14)}px; }}
-            QPushButton:hover {{ background: #2A3A5F; }}
-            QPushButton:disabled {{ background: #EDEDED; color: {TXT3}; }}
-        """)
-
-    # ── State ─────────────────────────────────────────────────────────────
-
-    def _axis(self) -> tuple[str, int]:
-        return self._AXES[max(0, self._axis_group.checkedId())]
-
-    def _current(self) -> float | None:
-        return self._conn.grbl_settings().get(self._axis()[1])
-
-    @staticmethod
-    def _num(le: QLineEdit) -> float | None:
-        try:
-            v = float(le.text().strip().replace(",", "."))
-        except ValueError:
-            return None
-        return v if v > 0 else None
-
-    def _new_value(self) -> float | None:
-        cur = self._current()
-        cmd, meas = self._num(self._commanded), self._num(self._measured)
-        if cur is None or cmd is None or meas is None:
-            return None
-        return cur * cmd / meas
-
-    def _blocked_reason(self) -> str:
-        """Why saving is unavailable right now, or "" when it is allowed."""
-        conn = self._conn
-        if not (conn.is_serial_connected or conn.is_offline_link):
-            return "The machine is not connected."
-        flags = conn.flags()
-        if flags.get("jobRunning") or flags.get("jobPaused"):
-            return "A job is running or paused."
-        status = conn.machine_status()
-        if status and status not in ("Idle", "Alarm"):
-            return f"The machine is busy ({status}). Wait until it is idle."
-        return ""
-
-    # ── Signals ───────────────────────────────────────────────────────────
-
-    def _on_axis(self) -> None:
-        self._show_status("")
-        self._refresh_current()
-        self._recalc()
-
-    def _on_setting(self, n: int, v: float) -> None:
-        if self._pending_write and self._pending_write[0] == n:
-            _n, written = self._pending_write
-            self._pending_write = None
-            # `$$` prints 3 decimals, so compare at that resolution.
-            if abs(v - written) < 0.0015:
-                self._show_status(f"Saved. The machine now reports ${n}={v:.5f}.")
-                # The test move was made with the old value; it says nothing
-                # about the new one.
-                self._measured.clear()
-            else:
-                self._show_status(
-                    f"The machine still reports ${n}={v:.5f}; the change was not "
-                    "accepted. See the console for the error.", warn=True)
-        if n == self._axis()[1]:
-            self._refresh_current()
-            self._recalc()
-
-    def _on_status(self, _s: str) -> None:
-        self._recalc()
-
-    def _on_flags(self, flags: dict) -> None:
-        if "jobRunning" in flags or "jobPaused" in flags:
-            self._recalc()
-
-    # ── Display ───────────────────────────────────────────────────────────
-
-    def _refresh_current(self) -> None:
-        name, n = self._axis()
-        cur = self._current()
-        self._current_lbl.setText(
-            f"Current {name}: reading from the machine…" if cur is None else
-            f"Current {name}: {cur:.5f} steps/mm  (${n})")
-
-    def _recalc(self) -> None:
-        new = self._new_value()
-        self._result_lbl.setText(
-            "" if new is None else f"New value: {new:.5f} steps/mm")
-
-        cmd, meas = self._num(self._commanded), self._num(self._measured)
-        off = None if cmd is None or meas is None else abs(cmd - meas)
-        if off is not None and off > self._MECHANICS_WARN_MM:
-            self._warn_lbl.setText(
-                f"⚠ The measured distance is off by {off:g} mm. An error this "
-                "large usually points to a mechanical problem rather than wrong "
-                "steps/mm — check belts, pulleys, couplers and grub screws, and "
-                "look for binding, before saving.")
-            self._warn_lbl.show()
-        else:
-            self._warn_lbl.hide()
-
-        reason = self._blocked_reason()
-        self._save.setEnabled(new is not None and not reason
-                              and self._pending_write is None)
-        self._save.setToolTip(reason)
-
-    def _show_status(self, text: str, warn: bool = False) -> None:
-        self._status_lbl.setText(text)
-        self._status_lbl.setStyleSheet(
-            f"color: {WARN_C if warn else TXT2}; background: transparent;")
-        self._status_lbl.setVisible(bool(text))
-
-    # ── Write ─────────────────────────────────────────────────────────────
-
-    def _write(self) -> None:
-        new = self._new_value()
-        reason = self._blocked_reason()
-        if new is None or reason:
-            if reason:
-                self._show_status(reason, warn=True)
-            return
-        n = self._axis()[1]
-        write = (n, new)
-        self._pending_write = write
-        self._conn.send_raw(f"${n}={new!r}")
-        self._show_status("Saving…")
-        self._recalc()
-        # Don't read back straight away: saving a setting writes the
-        # controller's flash, which stalls it briefly, and a `$$` sent into
-        # that stall is dropped (the serial link pauses outgoing traffic when
-        # the device stops draining). Read after it settles, and retry in case
-        # one read is lost anyway.
-        for delay in self._CONFIRM_READS_MS:
-            QTimer.singleShot(delay, self, lambda w=write: self._confirm_read(w))
-        QTimer.singleShot(self._CONFIRM_TIMEOUT_MS, self,
-                          lambda w=write: self._write_timed_out(w))
-
-    #: When to re-read `$$` after a write, and when to give up waiting.
-    _CONFIRM_READS_MS = (1000, 3000, 6000)
-    _CONFIRM_TIMEOUT_MS = 9000
-
-    def _confirm_read(self, write: tuple[int, float]) -> None:
-        if self._pending_write is write:
-            self._conn.request_grbl_settings()
-
-    def _write_timed_out(self, write: tuple[int, float]) -> None:
-        """No `$$` echo came back for the write — don't sit on "Saving…"."""
-        if self._pending_write is not write:
-            return
-        self._pending_write = None
-        self._show_status("The machine did not confirm the change. Check the "
-                          "console, then reopen this sheet to re-read the "
-                          "value.", warn=True)
-        self._recalc()
 
 # ── Firmware debugging ────────────────────────────────────────────────────────
 
@@ -1048,13 +530,23 @@ class AppMenuDrawer(QDialog):
         v = QVBoxLayout(body)
         self._v = v
 
-        connected = conn.is_serial_connected or conn.is_offline_link
-        info = conn.machine_info()
+        # ── Controller UF2 mode ───────────────────────────────────────────────
+        # Gated on the USB link, not on whether the app is connected: the
+        # machine may be reached over Ethernet and not sit on this computer's
+        # USB at all, so picotool cannot see it however well the app is
+        # talking to it — and a button that answers "no device found" to a
+        # connected machine is worse than one that is plainly unavailable.
+        # Also refused while a job is running or paused: this reboots the
+        # board that is streaming the job, and it would walk away from a
+        # spinning tool mid-cut.
+        self._uf2 = _row_button("Controller UF2 mode", "Reboot",
+                                icon_name="settings")
+        self._uf2.clicked.connect(self._enter_uf2)
+        v.addWidget(self._uf2)
+        self._sync_uf2()
+        v.addWidget(hline())
 
-        # ── Hardware settings / Machine info sub-sheets ─────────────────────
-        hw = _row_button("Hardware settings", "View", icon_name="chevron-right")
-        hw.clicked.connect(self._open_hardware)
-        v.addWidget(hw)
+        # ── Machine info / debugging sub-sheets ───────────────────────────────
         mi = _row_button("Machine info", "View", icon_name="chevron-right")
         mi.clicked.connect(self._open_machine_info)
         v.addWidget(mi)
@@ -1070,9 +562,12 @@ class AppMenuDrawer(QDialog):
 
         bind(self, self._apply_scale)
 
+        # Keeps the UF2 row honest about a job that was already running when
+        # the menu was opened.
+        conn.machine_flags_changed.connect(self._on_flags)
+
         # Refresh what the sub-sheets read when the menu opens.
-        for g in ("firmwareVersion", "deviceId",
-                  "getMachineUsage", "getProbeHeight"):
+        for g in ("firmwareVersion", "deviceId", "getMachineUsage"):
             conn.get(g)
 
     def _apply_scale(self, *_):
@@ -1103,20 +598,25 @@ class AppMenuDrawer(QDialog):
         self.setFixedHeight(max(px(120), min(content_h, cap)))
 
     def done(self, r):
+        if not getattr(self, "_disconnected", False):
+            self._disconnected = True
+            try:
+                self._conn.machine_flags_changed.disconnect(self._on_flags)
+            except (RuntimeError, TypeError):
+                pass
         super().done(r)
 
-    # ── Live state ───────────────────────────────────────────────────────────
+    def _on_flags(self, flags: dict) -> None:
+        if "jobRunning" in flags or "jobPaused" in flags:
+            self._sync_uf2()
+
+    # ── Live state ────────────────────────────────────────────────────────────
 
     # ── Actions (exact mobile API calls) ─────────────────────────────────────
 
     def _host(self):
         """Parent widget for sub-dialogs (the main window, once we close)."""
         return self.parent()
-
-    def _open_hardware(self) -> None:
-        conn, host = self._conn, self._host()
-        self.accept()
-        HardwareSettingsDialog(conn, parent=host).show()
 
     def _open_machine_info(self) -> None:
         conn, host = self._conn, self._host()
@@ -1127,6 +627,106 @@ class AppMenuDrawer(QDialog):
         conn, host = self._conn, self._host()
         self.accept()
         DebuggingDialog(conn, parent=host).show()
+
+    # ── Controller UF2 mode ───────────────────────────────────────────────
+
+    def _uf2_blocked_reason(self) -> str:
+        """Why the UF2 row is unavailable, or "" when it is available."""
+        flags = self._conn.flags()
+        if flags.get("jobRunning") or flags.get("jobPaused"):
+            return ("A job is running or paused. Rebooting the controller now "
+                    "would abandon it mid-job.")
+        if not self._conn.is_serial_connected:
+            return ("The machine is not connected over USB. picotool talks to "
+                    "the controller over the cable, so a cableless connection is "
+                    "not enough.")
+        return ""
+
+    def _sync_uf2(self) -> None:
+        reason = self._uf2_blocked_reason()
+        self._uf2.setEnabled(not reason)
+        self._uf2.setToolTip(reason)
+
+    def _enter_uf2(self) -> None:
+        from ui.pages.dialogs import ConfirmDialog, InfoDialog
+        from ui import uf2_boot
+
+        host = self.parent()
+        reason = self._uf2_blocked_reason()
+        if reason:                       # the row is disabled, but be certain
+            InfoDialog("Cannot enter UF2 mode", reason, parent=host,
+                       success=False).exec()
+            return
+
+        # This drawer is WA_DeleteOnClose and ConfirmDialog.exec() runs a
+        # nested event loop, which is free to process that deferred delete.
+        # Everything past accept() therefore works off locals, never `self`.
+        conn = self._conn
+        port = conn.serial_port()
+        self.accept()
+        if not ConfirmDialog(
+                "Enter UF2 mode?",
+                "The controller restarts into UF2 flashing mode and appears as "
+                "a drive on this computer.\n\n"
+                "It disconnects from the app and STAYS disconnected — there is "
+                "no firmware running to answer. The machine comes back only "
+                "after you flash a .uf2 onto that drive, or power-cycle it.",
+                parent=host).exec():
+            return
+
+        # The touch has to hold the port itself, and the discovery loop would
+        # otherwise reopen it from its own thread mid-way. Handed back either
+        # way: after a successful reboot there is nothing to find until the
+        # board is flashed, and after a failed one the machine is still there
+        # and the app should reconnect to it.
+        conn.release_serial()
+        if port:
+            rebooted, detail = uf2_boot.touch_to_uf2(port)
+        else:
+            rebooted, detail = False, "the serial port is not known"
+        conn.resume_serial()
+
+        if rebooted:
+            InfoDialog("UF2 mode", uf2_boot.SUCCESS_TEXT, parent=host,
+                       success=True).exec()
+            return
+
+        # The serial route could not even open the port — something else is
+        # holding it. picotool reaches the board through a different USB
+        # interface, so it is worth a try when it is installed.
+        tool = uf2_boot.find_picotool()
+        if tool is None:
+            InfoDialog(
+                "Could not enter UF2 mode",
+                "The app could not open the controller's port to reboot it:\n"
+                "%s\n\nClose anything else using %s and try again.\n\n"
+                "picotool is the other way in, but it is not installed here. "
+                "%s" % (detail, port or "the port", uf2_boot.install_hint()),
+                parent=host, success=False).exec()
+            return
+
+        proc = QProcess(host)
+        proc.setProgram(tool)
+        proc.setArguments(list(uf2_boot.REBOOT_ARGS))
+        proc.setProcessChannelMode(QProcess.MergedChannels)
+
+        def _finished(code, _status):
+            out = bytes(proc.readAll()).decode("utf-8", "replace")
+            good, msg = uf2_boot.describe_result(code, out)
+            InfoDialog("UF2 mode" if good else "Could not enter UF2 mode",
+                       msg, parent=host, success=good).exec()
+            proc.deleteLater()
+
+        def _failed(_err):
+            InfoDialog("Could not run picotool",
+                       "picotool was found at %s but would not start.\n\n%s"
+                       % (tool, uf2_boot.install_hint()),
+                       parent=host, success=False).exec()
+            proc.deleteLater()
+
+        proc.finished.connect(_finished)
+        proc.errorOccurred.connect(_failed)
+        proc.start()
 
     # ── Placement ─────────────────────────────────────────────────────────────
 

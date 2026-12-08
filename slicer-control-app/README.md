@@ -22,7 +22,7 @@ passthrough — see [`../firmware/CPU-C/README.md`](../firmware/CPU-C/README.md)
 | **Slicer** | Two slicers behind a mode switch: **Gantry** (the optics ride the gantry to every scan path) and **Galvo** (the gantry holds still and the mirrors scan). Open a model, set it up, slice, preview the scan paths, save or send. Settings and profiles are kept separate per route. | `ui/pages/cam.py`, `ui/slicer_panel.py`, `ui/slicer_form.py`, `slicer/` |
 | **Live Preview** | 3-D view of the opened job's toolpath with live position; already-cut path in orange. | `ui/pages/live_preview.py` |
 | **Console** | Raw TX/RX with the machine; send JSON or G-code by hand; save the log. **GRBL** toggles CPU-A passthrough, which raw lines (`$$`, `$114=6000`, G-code) need to reach grblHAL at all, and which is what echoes its replies back. | `ui/pages/console.py` |
-| **App menu** | Machine name, hardware settings, machine info and job history, firmware debug toggles, graphics mode. | `ui/app_menu.py` |
+| **App menu** | Controller UF2 reboot, machine info and job history, firmware debug toggles, graphics mode. | `ui/app_menu.py` |
 
 ## Connection
 
