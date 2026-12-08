@@ -180,6 +180,8 @@ Sheet 5 documents the scan-head link end to end:
 
 ## 11. Open Points / To Verify
 
+> Open points are things read off the schematic that still want checking. Faults **confirmed on the fitted board**, and the changes the next revision should carry, are in [V2_ERRATA.md](V2_ERRATA.md) — R17, P2 and the crossed RS-232 pair.
+
 1. The CPU-B sheet's current-sense block is titled *"…monitoring the 48V DC"* but the board has only a 24 V input — the title looks like a carry-over from the OLSK laser board; the circuit itself senses the 24 V input shunt.
 2. The AC-DC 5 V/2 A module vs LM2596 buck: confirm which option is populated in production.
 3. Galvo head model and cable pinout should be confirmed against the actual head shipped (sheet references RC1001-V1).

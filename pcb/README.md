@@ -13,6 +13,7 @@ industrial boxes: a grblHAL motion controller, a fiber-laser interface and a gal
 | **[MetalPrinter_V2_Schematic.pdf](MetalPrinter_V2_Schematic.pdf)** | Full schematic set, 9 sheets, Altium Designer |
 | **[MetalPrinter_V2_User_Manual.pdf](MetalPrinter_V2_User_Manual.pdf)** | Board architecture guide for new users |
 | **[MetalPrinter_V2_Documentation.md](MetalPrinter_V2_Documentation.md)** | Hardware documentation: power, control, motion, laser and galvo interfaces |
+| **[V2_ERRATA.md](V2_ERRATA.md)** | Errata confirmed on the fitted board, the rework each needs, and the changes for the next revision |
 | **[MetalPrinter_V2_IO_Annotated.png](MetalPrinter_V2_IO_Annotated.png)** | Annotated map of every input, output and power connector |
 | **[BOM](BOM)** | Bill of materials, 142 line items, as exported 2026-06-15 |
 | **[Altium](Altium)** | Altium project source - schematic sheets, PCB layout, draftsman document, project and output job files |
@@ -84,7 +85,11 @@ or right click the `.001` part and choose *7-Zip > Extract Here*, which joins th
 
 ## Status
 
-The board is designed, fabricated and populated. The grblHAL motion and laser configuration
+The board is designed, fabricated and populated. Three hardware faults found during bring-up,
+and the reworks that clear them, are recorded in **[V2_ERRATA.md](V2_ERRATA.md)** — read it before
+building another board.
+
+The grblHAL motion and laser configuration
 published in [settings](../settings) was exported before this board revision; the values are the
 configuration to reproduce and carry over to grblHAL on CPU-A.
 
