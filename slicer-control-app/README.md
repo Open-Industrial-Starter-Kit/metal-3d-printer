@@ -26,12 +26,59 @@ passthrough — see [`../firmware/CPU-C/README.md`](../firmware/CPU-C/README.md)
 
 ## Connection
 
-**USB serial only.** The app probes serial ports with `{"type":"serialPing"}` at
-2,000,000 baud and connects to the one that answers **as CPU-B**. CPU-C has its own
-USB port for bring-up and answers `serialPing` as well, so the probe skips any reply
-stamped `"from":"cpuc"` — otherwise it adopts whichever board enumerated first and the
-whole UI reads empty. There is no WiFi, no WebSocket server
-and no BLE discovery: CPU-B has no WiFi, so all of that was removed.
+**USB serial if a board is plugged in, Ethernet if one is not.** The app picks the
+transport itself; there is nothing to choose in the UI. CPU-B serves the same
+newline-delimited JSON protocol on both, so nothing else in the app changes with it.
+
+**USB serial.** The app probes serial ports with `{"type":"serialPing"}` at 2,000,000 baud
+and connects to the one that answers **as CPU-B**. CPU-C has its own USB port for bring-up
+and answers `serialPing` as well, so the probe skips any reply stamped `"from":"cpuc"` —
+otherwise it adopts whichever board enumerated first and the whole UI reads empty.
+
+**Ethernet.** If no serial board is found within a couple of seconds, the app broadcasts the
+same `serialPing` on UDP 8889 and connects to the machine that answers, on TCP 8888. To skip
+discovery and name the machine outright — a different subnet, or a broadcast the network
+drops — set the address in the environment:
+
+```bash
+METALPRINTER_HOST=192.168.1.57 python main.py
+```
+
+**Which transport is in use is shown in two places.** In the right-hand status column, as a
+`Link ETHERNET` / `Link USB` line directly under *Galvo* and *Fiber* (green for Ethernet,
+with the address in its tooltip), and in the status bar as `Connected over Ethernet:
+192.168.178.85:8888` or `Connected over USB: /dev/cu.usbmodem1401`. Worth checking rather
+than assuming: serial wins whenever the link is re-established, so if the network link drops
+for a moment while a USB cable happens to be plugged in, the app comes back on USB. That
+looks identical to a working Ethernet session unless the status bar is read. The discovery
+log says the same thing at connect time, prefixed `[Discovery]`.
+
+Two things worth knowing about the Ethernet link:
+
+- **The machine accepts one client at a time.** A second app is refused with
+  `networkClientAlreadyConnected` and told so in the discovery log, rather than left with a
+  socket that silently does nothing.
+- **There is no authentication.** Anyone who can reach the machine on the network can
+  command it. Keep it on a network where that is acceptable.
+
+**To choose the transport, click the `Link` line.** It switches to the other one and
+reconnects: from Ethernet to USB, from USB (or no link) to Ethernet. The choice is a pin, not
+a one-off — after a pin, a dropped link comes back on the same transport instead of falling
+back, so a USB cable left plugged in for debugging no longer takes over an Ethernet session.
+`METALPRINTER_TRANSPORT=ethernet` (or `usb`) pins it from the start; anything else means
+`auto`.
+
+Switching **drops the link and reconnects**, which is unavoidable: the firmware answers on
+whichever socket asked, so a live session cannot be moved between them. Don't do it mid-job.
+
+Serial is preferred when both are available, and the transport adopted at connect time is
+kept for the session — a link coming up later does not take over mid-job. The policy
+re-runs when the active link drops. There is still no WiFi, no WebSocket server and no BLE
+discovery: CPU-B has no radio, so all of that was removed.
+
+The *UF2 reboot touch* is USB-only, because there is no way to send a 1200-baud open over
+TCP. On an Ethernet link `serial_port()` returns `None` and that path is simply unavailable;
+use `transport_peer()` for something displayable either way.
 
 A **developer offline mode** (*Develop offline* on the search screen) simulates a
 connected idle machine so the UI can be exercised with no hardware. It is the only other
@@ -52,7 +99,10 @@ runs without it.
 
 `main.py` boots the Qt app; `main_window.py` assembles the shell (top bar, side menu,
 page stack, right panel, bottom bar). Pages live in `ui/pages/`. Every panel is wired to
-the central `Connection` hub (`connection.py`), which owns the `SerialWorker`.
+the central `Connection` hub (`connection.py`), which owns an `AutoTransport`
+(`auto_transport.py`). That in turn owns a `SerialWorker` (`serial_worker.py`) and a
+`TcpWorker` (`tcp_worker.py`) and presents the surface of one transport, so nothing above
+it branches on which link is live.
 
 ## Packaging
 

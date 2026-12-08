@@ -2,9 +2,12 @@
 connection.py
 Central communication hub for the Piccola CNC desktop app.
 
-Owns SerialWorker + WsServer and translates raw JSON lines from either
-transport into typed Qt signals that individual UI panels can connect to.
-Background polling (status, positions, file list) is also managed here.
+Owns AutoTransport — which is USB serial when a board is plugged in and
+Ethernet when one is not — and translates raw JSON lines from either transport
+into typed Qt signals that individual UI panels can connect to. CPU-B serves the
+same newline-delimited JSON protocol on both, so nothing below this line cares
+which is live. Background polling (status, positions, file list) is also managed
+here.
 
 All signals are delivered on the Qt main thread (auto-queued).
 """
@@ -23,7 +26,7 @@ from collections import deque
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from app_config import SerialConfig
-from serial_worker import SerialWorker
+from auto_transport import AutoTransport
 
 # After the last upload chunk the firmware copies the temporary file to its
 # final name and hashes it (finalizeTransferredFile) in one blocking loop, and
@@ -665,7 +668,8 @@ class Connection(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
 
-        self._serial = SerialWorker(SerialConfig())
+        # USB serial if present, Ethernet otherwise. Same surface either way.
+        self._serial = AutoTransport(SerialConfig())
         self._serial.line_received.connect(self._on_serial_line)
         self._serial.connection_changed.connect(self._on_serial_state)
         self._serial.probe_status.connect(self._on_probe_status)
@@ -993,8 +997,31 @@ class Connection(QObject):
         return dict(self._machine_info)
 
     def serial_port(self) -> str | None:
-        """Device path of the USB serial link, or None."""
+        """Device path of the USB serial link, or None.
+
+        None on Ethernet, deliberately — there is no device path to give, and the
+        one caller that needs a real one (the 1200 baud UF2 reboot touch) has no
+        network equivalent. Use transport_peer() for something displayable."""
         return self._serial.port
+
+    def transport_peer(self) -> str | None:
+        """Identity of the active link: a device path, or 'host:port'."""
+        return self._serial.peer
+
+    def is_ethernet_transport(self) -> bool:
+        """True when the machine is reached over Ethernet rather than USB."""
+        return self._serial.is_ethernet
+
+    def transport_preference(self) -> str:
+        """Which transport the next connect will use: "auto", "usb" or "ethernet"."""
+        return self._serial.preference
+
+    def set_transport_preference(self, prefer: str) -> None:
+        """Pin the link to "usb" or "ethernet", or back to "auto", and reconnect.
+
+        Drops the current link on purpose: a live session cannot be moved between
+        sockets, so switching is disconnect-then-rehunt. Not for mid-job use."""
+        self._serial.set_preference(prefer)
 
     def release_serial(self) -> str | None:
         """Close the serial link and STOP hunting for it; returns the port.
@@ -1105,7 +1132,11 @@ class Connection(QObject):
             self._download_failed(aborted=True)
 
     def start(self) -> None:
-        """Start serial auto-connect. USB serial is the only transport."""
+        """Start auto-connect: USB serial if a board is plugged in, else Ethernet.
+
+        Serial gets a short head start so a plugged-in board always wins; see
+        auto_transport.AutoTransport for the policy and why the adopted
+        transport is then kept for the session."""
         self._serial.start_auto_connect()
 
     def stop(self) -> None:

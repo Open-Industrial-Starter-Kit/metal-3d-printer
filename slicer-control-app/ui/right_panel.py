@@ -8,7 +8,7 @@ reservoir, B the blade recoater).
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 
 from ui.theme import (
     BG, PANEL, BORDER, WHITE, TXT, TXT2, TXT3,
@@ -21,6 +21,10 @@ from ui.tooltips import TRANSPARENT_NO_BORDER
 
 
 class RightPanel(QFrame):
+    #: Emitted when the Link line is clicked: the transport to switch to,
+    #: "usb" or "ethernet" (whichever is not current).
+    link_switch_requested = Signal(str)
+
     def __init__(self):
         super().__init__()
         self._connected = False
@@ -64,6 +68,22 @@ class RightPanel(QFrame):
         self._fiber_lbl = QLabel("Fiber —")
         self._fiber_lbl.setAlignment(Qt.AlignCenter)
         self._lay.addWidget(self._fiber_lbl)
+
+        # Which wire the machine is on, in the same column as the two relay
+        # lines above and for the same reason: it is not a GRBL state, and it
+        # is something you have to be able to see rather than infer.
+        #
+        # It matters because USB wins over Ethernet whenever the link is
+        # re-established. If the network drops for a moment while a USB cable
+        # happens to be plugged in, the app comes back on USB -- which looks
+        # identical to a working Ethernet session unless something says so.
+        self._link_lbl = QLabel("Link —")
+        self._link_lbl.setAlignment(Qt.AlignCenter)
+        self._link_lbl.setCursor(Qt.PointingHandCursor)
+        # Clicking it switches transport. Done here rather than with a separate
+        # button because the thing you want to change is the thing you just read.
+        self._link_lbl.mousePressEvent = self._on_link_clicked
+        self._lay.addWidget(self._link_lbl)
 
         # ── Coordinates ─────────────────────────────────────────────────────
         coords = QFrame()
@@ -196,8 +216,10 @@ class RightPanel(QFrame):
         self.status_frame.setFixedHeight(px(110))
         self._galvo_lbl.setFont(font(11, bold=True))
         self._fiber_lbl.setFont(font(11, bold=True))
+        self._link_lbl.setFont(font(11, bold=True))
         self._refresh_galvo()
         self._refresh_fiber_power()
+        self._refresh_link()
         self._status_lay.setSpacing(px(4))
         self._status_lay.setContentsMargins(px(8), px(8), px(8), px(8))
         self.status_title.setFont(font(18, bold=True))
@@ -300,6 +322,38 @@ class RightPanel(QFrame):
             colour = TXT
         self._galvo_lbl.setStyleSheet(f"color: {colour}; background: transparent;")
 
+    def set_link(self, kind: str | None, peer: str | None = None) -> None:
+        """Show the active transport: "Ethernet", "USB", or None for not connected."""
+        self._link_kind = kind
+        self._link_peer = peer
+        self._refresh_link()
+
+    def _on_link_clicked(self, event) -> None:
+        """Ask to switch to the other transport."""
+        kind = (getattr(self, "_link_kind", None) or "").lower()
+        # From Ethernet (or unknown) the useful move is USB and vice versa. With no
+        # link at all, pin Ethernet: that is the one a plugged-in cable would override.
+        target = "usb" if kind == "ethernet" else "ethernet"
+        self.link_switch_requested.emit(target)
+
+    def _refresh_link(self) -> None:
+        kind = getattr(self, "_link_kind", None)
+        peer = getattr(self, "_link_peer", None)
+        if not kind:
+            self._link_lbl.setText("Link  —")
+            self._link_lbl.setToolTip("Click to pin the link to Ethernet")
+            colour = TXT3
+        else:
+            self._link_lbl.setText(f"Link  {kind.upper()}")
+            # The address goes in the tooltip rather than the label: the column is
+            # narrow and "192.168.178.85:8888" would either wrap or elide, and the
+            # thing read at a glance is which transport, not which port.
+            other = "USB" if kind.lower() == "ethernet" else "Ethernet"
+            self._link_lbl.setToolTip(
+                f"{peer or ''}\nClick to switch to {other}".strip())
+            colour = "#2E7D32" if kind.lower() == "ethernet" else TXT
+        self._link_lbl.setStyleSheet(f"color: {colour}; background: transparent;")
+
     def set_diode_power(self, pct: float) -> None:
         """Show the diode's commanded power."""
         self._diode_lbl.setText(f"{pct:.0f}")
@@ -400,7 +454,7 @@ class RightPanel(QFrame):
         self._connected = connected
         if not connected:
             self.set_status("disconnected")
-            pass
+            self.set_link(None)
         else:
             self._refresh_status_from_state()
         self._sync_zero_gates()

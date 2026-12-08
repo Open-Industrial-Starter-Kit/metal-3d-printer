@@ -210,6 +210,12 @@ class MainWindow(QMainWindow):
         # Serial state → update status bar text
         self._conn.serial_state_changed.connect(self._on_serial_state)
 
+        # Clicking the Link line pins the transport and reconnects on it. The link
+        # drops and comes back: there is no way to move a live session between
+        # sockets, so this is an explicit action, never automatic.
+        self._right_panel.link_switch_requested.connect(
+            self._conn.set_transport_preference)
+
         # The developer offline mode's simulated link, which also counts as
         # "connected" for the splash and the status dot.
         self._conn.link_changed.connect(self._on_link_changed)
@@ -496,7 +502,21 @@ class MainWindow(QMainWindow):
         # connected after the cable is pulled.
         self._offline_ok = self._conn.is_offline_link
         if connected:
-            self._status_bar.update_text(f"Serial connected: {msg}")
+            # Name the transport plainly. The old text was "Serial connected: {msg}",
+            # which on Ethernet read "Serial connected: Connected to 192.168.178.85:8888
+            # over Ethernet" -- the answer was in there, but you had to parse it, and
+            # "Serial" in front of an Ethernet link invites exactly the wrong conclusion.
+            # Which wire the machine is on matters: USB wins over Ethernet whenever the
+            # link is re-established, so an app that silently fell back to the cable looks
+            # identical to one that did not.
+            peer = self._conn.transport_peer()
+            kind = "Ethernet" if self._conn.is_ethernet_transport() else "USB"
+            self._status_bar.update_text(
+                f"Connected over {kind}: {peer}" if peer
+                else f"Connected over {kind}: {msg}")
+            # Also in the right panel, next to the galvo and fiber lines, so it is
+            # visible without reading the status bar.
+            self._right_panel.set_link(kind, peer)
         self._update_connection()
 
     def _on_link_changed(self, connected: bool) -> None:
