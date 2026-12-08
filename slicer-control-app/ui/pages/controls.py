@@ -1088,12 +1088,11 @@ class ControlsPage(QWidget):
         move_grid.addLayout(_head("move-to", "Move to"),
                             0, 0, 1, 3, Qt.AlignLeft | Qt.AlignBottom)
 
-        move_grid.addWidget(_btn("goto_xy0",   "target", "Go to XY₀"),        1, 0)
-        move_grid.addWidget(_btn("type_coord", None,     "Type coordinates"), 1, 1)
+        move_grid.addWidget(_btn("type_coord", None, "Type coordinates"), 1, 0)
         # Galvo power (CPU-C's K6/K7 relays, +/-15 V to the scan head). It is a
         # toggle rather than a momentary action: the head stays powered across
         # a whole build, and the state is shown in the right panel.
-        move_grid.addWidget(_btn("galvo", None, "Galvo power", checkable=True), 1, 2)
+        move_grid.addWidget(_btn("galvo", None, "Galvo power", checkable=True), 1, 1)
         # Fiber-laser power. Runs CPU-C's power-up/down SEQUENCE rather than a
         # relay: the RFL-C200A wants interlock, then main power, then remote
         # on, with settling between, and the reverse coming down. CPU-C owns
@@ -1103,7 +1102,7 @@ class ControlsPage(QWidget):
         # This energises the laser's supply. It cannot make it emit: every step
         # of the sequence forces the PWM setpoint to zero and the MOD+ gate
         # low, and Laser_EN on the DB25 is not driven at all.
-        move_grid.addWidget(_btn("fiber", None, "Fiber laser", checkable=True), 1, 3)
+        move_grid.addWidget(_btn("fiber", None, "Fiber laser", checkable=True), 1, 2)
         move_grid.setColumnStretch(7, 1)
 
         jog_lay.addLayout(move_grid)
@@ -1181,7 +1180,7 @@ class ControlsPage(QWidget):
 
         self._move_grid.setHorizontalSpacing(px(6))
         self._move_grid.setVerticalSpacing(px(6))
-        self._move_grid.setColumnMinimumWidth(3, px(16))   # gap between the two groups
+        self._move_grid.setColumnMinimumWidth(2, px(16))   # gap between the two groups
         for il, name in self._head_icons:
             il.setPixmap(icons.pixmap(name, px(22), TXT))
 
@@ -1305,7 +1304,6 @@ class ControlsPage(QWidget):
 
         # ── Move-to / sensor-detection buttons ─────────────────────────────
         b = self._bottom_btns
-        b["goto_xy0"].clicked.connect(self._on_goto_xy0)
         b["type_coord"].clicked.connect(self._on_type_coordinates)
         b["galvo"].clicked.connect(self._on_galvo)
         conn.galvo_power_changed.connect(self._on_galvo_power)
@@ -1616,11 +1614,6 @@ class ControlsPage(QWidget):
             b.setToolTip("Fiber laser: powered" if powered
                          else "Fiber laser: off")
 
-    def _on_goto_xy0(self) -> None:
-        conn = self._conn
-        if conn is not None:
-            conn.cmd("returnJobXY0Macro")
-
     def _on_machine_flags(self, flags: dict) -> None:
         self._sync_gates()
     def _on_status_for_gates(self, status: str) -> None:
@@ -1676,7 +1669,6 @@ class ControlsPage(QWidget):
 
         # Move-to / detection buttons
         b = self._bottom_btns
-        b["goto_xy0"].setEnabled(acting)
         b["type_coord"].setEnabled(acting)
         # Galvo power only needs the link: it drives relays on CPU-C and does
         # not move the gantry, so a running job is no reason to refuse it.
