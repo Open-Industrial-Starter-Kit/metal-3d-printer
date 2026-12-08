@@ -18,7 +18,7 @@ passthrough — see [`../firmware/CPU-C/README.md`](../firmware/CPU-C/README.md)
 | Page | What it does | Code |
 |---|---|---|
 | **Files** | Jobs on CPU-B's SD card: search, sort, upload, download, rename, delete. Uploads go out as `startFileTransfer` + `fcl` chunks. | `ui/pages/file_manager.py` |
-| **Controls** | Jog pad (XY + Z + A reservoir + B recoater), step size and speed, homing, unlock, soft reset, work-zero buttons, Go to XY₀, Type coordinates (machine / job / galvo), Dry run, Facing, Frame. | `ui/pages/controls.py` |
+| **Controls** | Jog pad (XY + Z + A reservoir + B recoater), step size and speed, per-axis homing (X/Y/Z/A/B), unlock, soft reset, work-zero buttons, Go to XY₀, Type coordinates (machine / job / galvo), Dry run, Facing, Frame. | `ui/pages/controls.py` |
 | **Slicer** | Two slicers behind a mode switch: **Gantry** (the optics ride the gantry to every scan path) and **Galvo** (the gantry holds still and the mirrors scan). Open a model, set it up, slice, preview the scan paths, save or send. Settings and profiles are kept separate per route. | `ui/pages/cam.py`, `ui/slicer_panel.py`, `ui/slicer_form.py`, `slicer/` |
 | **Live Preview** | 3-D view of the opened job's toolpath with live position; already-cut path in orange. | `ui/pages/live_preview.py` |
 | **Console** | Raw TX/RX with the machine; send JSON or G-code by hand; save the log. **GRBL** toggles CPU-A passthrough, which raw lines (`$$`, `$114=6000`, G-code) need to reach grblHAL at all, and which is what echoes its replies back. | `ui/pages/console.py` |

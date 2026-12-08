@@ -82,6 +82,11 @@ const unsigned char GRBL_JOG_CANCEL = 0x85;
 #define GRBL_HOMING_X "$HX"
 #define GRBL_HOMING_Y "$HY"
 #define GRBL_HOMING_Z "$HZ"
+//A is the powder reservoir and B the recoater blade. grblHAL compiles $HA/$HB
+//whenever A_AXIS/B_AXIS are defined and AXIS_REMAP_ABC2UVW is off (system.c
+//sys_commands[]); with the remap on they would be $HU/$HV instead.
+#define GRBL_HOMING_A "$HA"
+#define GRBL_HOMING_B "$HB"
 
 //GRBL-HAL real-time override bytes
 #define GRBL_OVERRIDE_FEED_RESET              0x90
@@ -232,6 +237,8 @@ enum JsonValueCommandType {
   GRBL_HOMING_X_COMMAND,
   GRBL_HOMING_Y_COMMAND,
   GRBL_HOMING_Z_COMMAND,
+  GRBL_HOMING_A_COMMAND,
+  GRBL_HOMING_B_COMMAND,
   GRBL_UNLOCK_COMMAND,
   MOVE_X_COMMAND,
   MOVE_Y_COMMAND,
@@ -277,6 +284,8 @@ enum JsonValueCommandType {
 #define JSON_VALUE_GRBL_HOMING_X_COMMAND_STR "grblHomingX"
 #define JSON_VALUE_GRBL_HOMING_Y_COMMAND_STR "grblHomingY"
 #define JSON_VALUE_GRBL_HOMING_Z_COMMAND_STR "grblHomingZ"
+#define JSON_VALUE_GRBL_HOMING_A_COMMAND_STR "grblHomingA"
+#define JSON_VALUE_GRBL_HOMING_B_COMMAND_STR "grblHomingB"
 #define JSON_VALUE_GRBL_UNLOCK_COMMAND_STR "grblUnlock"
 #define JSON_VALUE_MOVE_X_COMMAND_STR "moveX"
 #define JSON_VALUE_MOVE_Y_COMMAND_STR "moveY"

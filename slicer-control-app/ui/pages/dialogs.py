@@ -14,7 +14,7 @@ from datetime import datetime
 from PySide6.QtCore import Qt, QTimer, QPointF, QRectF, Signal
 from PySide6.QtGui import QGuiApplication, QColor, QPainter, QPen, QFont, QFontMetrics
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QWidget, QLabel,
+    QDialog, QVBoxLayout, QHBoxLayout, QWidget, QLabel,
     QLineEdit, QPushButton, QButtonGroup, QRadioButton, QFrame, QScrollArea,
 )
 
@@ -716,91 +716,6 @@ class _ProcedureFlow(FlowDialog):
 
 
 # ── Homing options popup (design: Homing options - desktop.svg) ───────────────
-
-class HomingOptionsDialog(QDialog):
-    """XYZ / X / Y / Z homing chooser; emits the chosen command."""
-
-    def __init__(self, conn, parent=None):
-        super().__init__(parent)
-        self._conn = conn
-        self.setModal(True)
-        self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
-
-        self._card = rounded_dialog_card(self)
-        self._v = QVBoxLayout(self._card)
-
-        self._head = QHBoxLayout()
-        self._hi = QLabel()
-        self._hi.setStyleSheet(TRANSPARENT)
-        self._head.addWidget(self._hi)
-        self._head.addWidget(lbl("Homing options", sz=24, color=TXT))
-        self._head.addStretch()
-        self._close = QPushButton("✕")
-        self._close.setCursor(Qt.PointingHandCursor)
-        self._close.clicked.connect(self.reject)
-        self._head.addWidget(self._close)
-        self._v.addLayout(self._head)
-
-        self._grid = QHBoxLayout()
-
-        self._home_btns: list[tuple] = []
-
-        def _home_btn(text: str, command: str, w: int, h: int,
-                      enabled: bool = True) -> QPushButton:
-            b = QPushButton(text)
-            b.setEnabled(enabled)
-            b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(lambda: self._run(command))
-            self._home_btns.append((b, w, h))
-            return b
-
-        self._grid.addWidget(_home_btn("XYZ", "grblHoming", 170, 200, True))
-        self._mid = QVBoxLayout()
-        self._mid.addWidget(_home_btn("X", "grblHomingX", 160, 91, True))
-        self._mid.addWidget(_home_btn("Y", "grblHomingY", 160, 91, True))
-        self._grid.addLayout(self._mid)
-        self._grid.addWidget(_home_btn("Z", "grblHomingZ", 90, 200, True))
-        self._v.addLayout(self._grid)
-
-        bind(self, self._apply_scale)
-
-    def _apply_scale(self, *_):
-        self.setFixedSize(px(560), px(380))
-        self._card.setStyleSheet(
-            f"#dialogCard {{ background: {WHITE}; border-radius: {px(16)}px; }}"
-        )
-        self._v.setContentsMargins(px(40), px(36), px(40), px(36))
-        self._v.setSpacing(px(28))
-
-        self._head.setSpacing(px(16))
-        self._hi.setPixmap(icons.pixmap("home", px(44), TXT))
-        self._close.setFixedSize(px(32), px(32))
-        self._close.setStyleSheet(
-            f"background: transparent; border: none; "
-            f"font-size: {fs(18)}px; color: {TXT2};"
-        )
-
-        self._grid.setSpacing(px(18))
-        self._mid.setSpacing(px(18))
-        for b, w, h in self._home_btns:
-            b.setFixedSize(px(w), px(h))
-            b.setStyleSheet(f"""
-                QPushButton {{
-                    background: {PANEL}; border: none; border-radius: {px(12)}px;
-                    font-size: {fs(22)}px; color: {TXT};
-                }}
-                QPushButton:hover   {{ background: #D2D2D2; }}
-                QPushButton:pressed {{ background: #C8C8C8; }}
-                QPushButton:disabled {{ background: #EFEFEF; color: {TXT3}; }}
-            """)
-
-    def _run(self, command: str) -> None:
-        # home() (not cmd()) so the status badge shows HOMING while it runs.
-        self._conn.home(command)
-        self.accept()
-
-
-# ── Small input dialogs ───────────────────────────────────────────────────────
 
 class TypeCoordinatesDialog(QDialog):
     """Move-to dialog — mobile 'move to' modal parity, plus the galvo.

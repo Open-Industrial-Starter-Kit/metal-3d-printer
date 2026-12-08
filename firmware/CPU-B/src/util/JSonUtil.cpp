@@ -89,6 +89,10 @@ JsonValueCommandType JsonUtil::getJsonCommandType(JsonDocument json) {
             return GRBL_HOMING_Y_COMMAND;
         else if(strcmp(jsonObject[JSON_KEY_COMMAND_TYPE_STR], JSON_VALUE_GRBL_HOMING_Z_COMMAND_STR) == 0)
             return GRBL_HOMING_Z_COMMAND;
+        else if(strcmp(jsonObject[JSON_KEY_COMMAND_TYPE_STR], JSON_VALUE_GRBL_HOMING_A_COMMAND_STR) == 0)
+            return GRBL_HOMING_A_COMMAND;
+        else if(strcmp(jsonObject[JSON_KEY_COMMAND_TYPE_STR], JSON_VALUE_GRBL_HOMING_B_COMMAND_STR) == 0)
+            return GRBL_HOMING_B_COMMAND;
         else if(strcmp(jsonObject[JSON_KEY_COMMAND_TYPE_STR], JSON_VALUE_GRBL_UNLOCK_COMMAND_STR) == 0)
             return GRBL_UNLOCK_COMMAND;
         else if(strcmp(jsonObject[JSON_KEY_COMMAND_TYPE_STR], JSON_VALUE_MOVE_X_COMMAND_STR) == 0)

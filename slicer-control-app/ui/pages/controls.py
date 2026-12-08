@@ -963,11 +963,18 @@ def _section_header(text: str) -> QWidget:
 # ── Page ──────────────────────────────────────────────────────────────────────
 
 class ControlsPage(QWidget):
+
+    #: Axes with a homing button on the top row, in the order shown. Every
+    #: motion axis on this machine: X, Y, Z, the A powder reservoir and the B
+    #: recoater blade. The galvo is absent on purpose -- it is a pair of
+    #: mirrors with no reference switch, so there is nothing to home.
+    HOMING_AXES = ("X", "Y", "Z", "A", "B")
+
     def __init__(self):
         super().__init__()
         self._conn = None
         self._machine_status = ""       # base status, lowercase (gating)
-        self._current_ja = 0.0          # latest A-axis job position (degrees)
+        self._current_ja = 0.0          # latest A job position, mm (reservoir)
         self._pos_known = False         # a position report has arrived
         self._current_my: float | None = None
         self._prefs = QSettings("InMachines", "MiniCNC2")
@@ -983,12 +990,28 @@ class ControlsPage(QWidget):
         top_row = QHBoxLayout()
         self._top_row = top_row
 
+        # Homing is per axis, straight on the row. It used to be one "Homing"
+        # card opening a chooser; the chooser offered exactly these, so the
+        # click in between bought nothing.
+        #
+        # X, Y and Z only. The galvo has no axis to home -- it is a pair of
+        # mirrors with no reference switch -- and A (powder reservoir) and B
+        # (recoater blade) have no homing command in CPU-B to send, though
+        # grblHAL itself would answer $HA/$HB.
+        #
+        # The house icon carries the verb so the label can be the bare axis
+        # letter: five cards share this row and a spelled-out "Home X" clips
+        # at the minimum window width.
         self._action_btns: dict[str, QPushButton] = {}
-        self._action_btns["homing"]   = TopActionButton("home",   "Homing")
+        for axis in self.HOMING_AXES:
+            b = TopActionButton("home", axis)
+            b.setToolTip(f"Home the {axis} axis (grblHoming{axis}, GRBL $H{axis})")
+            self._action_btns["home" + axis] = b
         self._action_btns["unlock"]   = TopActionButton("unlock", "Unlock")
         self._action_btns["softreset"] = TopActionButton("reset", "Reset")
 
-        top_row.addWidget(self._action_btns["homing"],    2)
+        for axis in self.HOMING_AXES:
+            top_row.addWidget(self._action_btns["home" + axis], 1)
         top_row.addWidget(self._action_btns["unlock"],    2)
         top_row.addWidget(self._action_btns["softreset"], 2)
         root.addLayout(top_row)
@@ -1177,7 +1200,9 @@ class ControlsPage(QWidget):
     def wire(self, conn) -> None:
         """Connect buttons to real machine commands via *conn*."""
         self._conn = conn
-        self._action_btns["homing"].clicked.connect(self._on_homing)
+        for axis in self.HOMING_AXES:
+            self._action_btns["home" + axis].clicked.connect(
+                lambda _c=False, a=axis: conn.cmd("grblHoming" + a))
         self._action_btns["unlock"].clicked.connect(lambda: conn.cmd("grblUnlock"))
         self._action_btns["softreset"].clicked.connect(lambda: conn.cmd("grblSoftReset"))
 
@@ -1307,12 +1332,6 @@ class ControlsPage(QWidget):
         conn.link_changed.connect(lambda *_: self._sync_gates())
         conn.opened_file_changed.connect(lambda *_: self._sync_gates())
         self._sync_gates()
-
-    # ── Dialog launchers ──────────────────────────────────────────────────────
-
-    def _on_homing(self) -> None:
-        from ui.pages.dialogs import HomingOptionsDialog
-        HomingOptionsDialog(self._conn, parent=self).exec()
 
     # ── State feedback ────────────────────────────────────────────────────────
 
@@ -1672,7 +1691,8 @@ class ControlsPage(QWidget):
 
         # Toolbar actions.
         a = self._action_btns
-        a["homing"].setEnabled(acting)
+        for axis in self.HOMING_AXES:
+            a["home" + axis].setEnabled(acting)
         a["unlock"].setEnabled(connected and st == "alarm")
         a["softreset"].setEnabled(motion)
 

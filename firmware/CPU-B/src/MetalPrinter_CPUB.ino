@@ -5991,6 +5991,64 @@ void handleJsonCommand(){
 
   break;
 
+  case GRBL_HOMING_A_COMMAND:
+
+  if(isJobRunning || isJobPaused){
+
+    if(jsonSettings.enableJsonResponse){
+      clearResponseJsonBuffer();
+      responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_FAILURE_STR;
+      responseJsonBuffer[JSON_KEY_ERROR_STR] = JSON_VALUE_ERROR_JOB_RUNNING_STR;
+      serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
+      sendJsonResponse();
+    }
+
+  }else{
+
+    if(jsonSettings.enableJsonResponse){
+      clearResponseJsonBuffer();
+      responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_SUCCESS_STR;
+      serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
+      sendJsonResponse();
+    }
+
+    scheduleOrSendCPUA(GRBL_HOMING_A);
+    isHoming = true;
+    homingInputSource = currentInputSource;
+
+  }
+
+  break;
+
+  case GRBL_HOMING_B_COMMAND:
+
+  if(isJobRunning || isJobPaused){
+
+    if(jsonSettings.enableJsonResponse){
+      clearResponseJsonBuffer();
+      responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_FAILURE_STR;
+      responseJsonBuffer[JSON_KEY_ERROR_STR] = JSON_VALUE_ERROR_JOB_RUNNING_STR;
+      serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
+      sendJsonResponse();
+    }
+
+  }else{
+
+    if(jsonSettings.enableJsonResponse){
+      clearResponseJsonBuffer();
+      responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_SUCCESS_STR;
+      serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
+      sendJsonResponse();
+    }
+
+    scheduleOrSendCPUA(GRBL_HOMING_B);
+    isHoming = true;
+    homingInputSource = currentInputSource;
+
+  }
+
+  break;
+
   case MOVE_X_COMMAND:
 
   if(isJobRunning || isJobPaused){
