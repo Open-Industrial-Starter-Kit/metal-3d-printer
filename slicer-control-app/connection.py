@@ -1783,7 +1783,13 @@ class Connection(QObject):
                 return self._echo_if_asked(p, "[CPU-C]", rx_color)
             self.log_received.emit(f"[CPU-C] {line}", rx_color)
             return
-        if p is None:
+        if not isinstance(p, dict):
+            # NOT `p is None`. json.loads() succeeds on a bare JSON scalar and
+            # hands back a str/int/bool, which used to sail past that check and
+            # reach p.get("result") below -- AttributeError, which killed the
+            # reader and dropped the link. Anything that is not an object has
+            # nothing to route, so it goes down the raw-text path.
+            #
             # A `$N=value` line from a `$$` listing: remember it, then log it
             # like any other raw reply below.
             m = _GRBL_SETTING_RE.match(line.strip())
@@ -2109,7 +2115,17 @@ class Connection(QObject):
     # ── Transport callbacks ───────────────────────────────────────────────
 
     def _on_serial_line(self, line: str) -> None:
-        self._route(line)
+        # A parse failure on ONE line must not take the link down. This used to
+        # propagate out of the reader and the app dropped the connection, which
+        # on a laser machine is the worst possible response to a line it did
+        # not recognise. Logged, not swallowed, so the offending line is
+        # visible in the Console.
+        try:
+            self._route(line)
+        except Exception as exc:                      # noqa: BLE001
+            self.log_received.emit(
+                f"[RX] unroutable line ({type(exc).__name__}: {exc}): {line}",
+                self.C_ERR)
 
     def _watch_job(self, changed: dict) -> None:
         """Follow a job from jobRunning=true to its end (job_finished).
