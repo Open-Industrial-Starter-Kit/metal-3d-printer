@@ -558,6 +558,11 @@ void setup() {
     Wire.setSCL(CURRENT_SENSOR_SCL_PIN);
     Wire.begin();
     isCurrentSensorInitialized = currentSensor.begin(&Wire);
+    if(isCurrentSensorInitialized) {
+      //begin() already applies this preset, but say so here so the range the
+      //readings are scaled against cannot drift with a library update.
+      currentSensor.setCalibration_32V_2A();
+    }
 
   //Serial
   serialManager.init();
@@ -7386,7 +7391,8 @@ void handleJsonGet(){
         responseJsonBuffer[JSON_KEY_ERROR_STR] = JSON_VALUE_ERROR_CURRENT_SENSOR_NOT_INITIALIZED_STR;
       } else {
         responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_SUCCESS_STR;
-        responseJsonBuffer[JSON_KEY_ELECTRICAL_CURRENT_MA_STR] = currentSensor.getCurrent_mA();
+        //The library calibrates for a 0.1 ohm shunt; this board fits 0.01 ohm.
+        responseJsonBuffer[JSON_KEY_ELECTRICAL_CURRENT_MA_STR] = currentSensor.getCurrent_mA() * CURRENT_SENSOR_READING_SCALE;
       }
 
       serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);

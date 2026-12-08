@@ -2316,9 +2316,11 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
 ```
 
 **Notes:**
-- Returns the instantaneous electrical current measured by the INA220/INA219-compatible sensor.
+- Returns the instantaneous electrical current measured by U2, an INA220AIDGSR (register-compatible with the INA219).
 - `electricalCurrentmA` is expressed in milliampere (mA).
+- It is the **whole board's** 24 V input current, not any one load's. U2 reads the low-side shunt in the input return, so everything fed from the 24 V rail is counted: the derived rails, the chamber lights and fans, every relay coil, and the 24 V laser diode on `J31` whenever `Laser1_Relay` is closed.
 - The sensor is initialized at boot on I2C pins SDA=GPIO 12 and SCL=GPIO 13 using address `0x40`.
+- The shunt is `R18` in parallel with `R235`, 0.02 Ω / 3 W each, so **0.01 Ω**. Every calibration preset in `Adafruit_INA219` is computed for a 0.1 Ω shunt, so the raw library reading is ten times too low; the firmware multiplies it by `CURRENT_SENSOR_READING_SCALE` before reporting. **Readings logged before 2026-12-08 were a tenth of the true current.**
 
 ### 7.26 `laserSensorEnabled`
 

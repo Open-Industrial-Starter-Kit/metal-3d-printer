@@ -305,10 +305,23 @@ typedef struct {
 #define MOVE_TO_ROTARY_Y_24V -60.78f
 #define MOVE_TO_ROTARY_Y_48V -55.442f  // Brushed 48V
 
-//Current sensor (INA220/INA219 compatible)
+//Current sensor (U2 = INA220AIDGSR, register-compatible with the INA219)
 #define CURRENT_SENSOR_SDA_PIN 12
 #define CURRENT_SENSOR_SCL_PIN 13
 #define CURRENT_SENSOR_I2C_ADDRESS 0x40
+// U2 reads the low-side shunt in the 24 V input return, so what it measures is
+// the WHOLE board's input current: derived rails, lights, fans, every relay
+// coil, and the 24 V laser diode on J31 whenever Laser1_Relay is closed.
+// That shunt is R18 in PARALLEL with R235, 0.02 R / 3 W each, so 0.01 ohm and
+// 6 W -- not the 0.02 ohm the board documentation used to claim. Every
+// calibration preset in Adafruit_INA219 is worked out for a 0.1 ohm shunt, so
+// getCurrent_mA() comes back a tenth of the real current; scale it by the
+// ratio of the two. setCalibration_32V_2A() keeps the +/-320 mV PGA range,
+// which across 0.01 ohm spans +/-32 A -- the whole 10 A input rating -- at
+// 1 mA per bit once scaled.
+#define CURRENT_SENSOR_SHUNT_OHMS 0.01f
+#define CURRENT_SENSOR_LIBRARY_SHUNT_OHMS 0.1f
+#define CURRENT_SENSOR_READING_SCALE (CURRENT_SENSOR_LIBRARY_SHUNT_OHMS / CURRENT_SENSOR_SHUNT_OHMS)
 
 //TIMINGS
 #define START_DELAY 1500 //this delay is needed to allow other devices of the PCB to boot correctly

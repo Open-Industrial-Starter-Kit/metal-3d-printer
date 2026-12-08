@@ -46,7 +46,7 @@ The work is split across **three RP2350B microcontrollers**, each with its own U
 
 | Item | Value |
 | --- | --- |
-| Main supply | 24 V DC, 10 A, dual fused, 0.02 Ω low-side shunt for current monitoring |
+| Main supply | 24 V DC, 10 A, single-fused (one 5 × 20 mm cartridge), 0.01 Ω low-side shunt for current monitoring |
 | Derived rails | 24 V→5 V buck, 5 V→3.3 V LDO per CPU, ±15 V for the galvo, ~18 V for end-stop sensors |
 | Controllers | 3 × RP2350B, 4 MB QSPI flash each, USB-C each; CPU-C adds 8 MB PSRAM |
 | Motion | 5 axes (X, Y, Z, A, B), buffered 5 V STEP/DIR/EN for external stepper drivers, per-signal indicator LEDs |
@@ -55,7 +55,7 @@ The work is split across **three RP2350B microcontrollers**, each with its own U
 | Laser #2 | Raycus RFL-C200A fiber laser over DB25: 0-10 V analog power, modulation, enables, interlock relays, four opto-isolated status inputs, power feedback ADC, RS-232 |
 | Galvo | XY2-100 over quad differential line driver to DB15, ±15 V switched by relay so the head is unpowered until firmware closes them |
 | Networking | Ethernet (W5500 + MagJack), RS-422, RS-485, RS-232, I²C, 3 UART links |
-| Sensors | NTC3950 thermistor, I²C oxygen sensor, SDS011 PM2.5/PM10 dust sensor, INA22x current monitor |
+| Sensors | NTC3950 thermistor, I²C oxygen sensor, SDS011 PM2.5/PM10 dust sensor, INA220 current monitor |
 | Storage and UI | microSD with card detect, on-board and external RGB status LED, GPIO/ADC breakout headers |
 
 The oxygen and dust sensor inputs are specific to metal printing: the chamber has to be kept inert and

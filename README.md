@@ -96,7 +96,7 @@ The machine is driven by the **Metal 3D Printer Control Board V2**, a single boa
 
 | Item | Value |
 | --- | --- |
-| Main supply | 24 V DC, 10 A, dual fused, with current monitoring |
+| Main supply | 24 V DC, 10 A, single-fused (one 5 × 20 mm cartridge), with current monitoring |
 | Controllers | 3 × RP2350B, 4 MB flash each, USB-C each; 8 MB PSRAM on CPU-C |
 | Motion | 5 axes (X, Y, Z, A, B), buffered 5 V STEP/DIR/EN for external stepper drivers |
 | End stops | 6 isolated channels (X, Y, Z, A, B, Door), NC/NO selectable |
