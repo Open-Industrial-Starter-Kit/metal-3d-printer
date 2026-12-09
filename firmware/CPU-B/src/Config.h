@@ -438,12 +438,34 @@ typedef struct {
 // it competes with the control traffic.
 #define NETWORK_MIRROR_CPUA_PASSTHROUGH false
 
-// Link-up phase only: the interface takes its address by DHCP and nothing
-// listens on it yet. When a static address and a port become settings they
-// belong in EEPROM -- but note that every EEPROM region is addressed as a
-// running sum of the ones before it, so a new block has to be appended at
-// the end or everything already stored on a board shifts and is invalidated.
-#define ETHERNET_DHCP true
+// How the interface takes its address. When a static address and a port become
+// settings they belong in EEPROM -- but note that every EEPROM region is addressed
+// as a running sum of the ones before it, so a new block has to be appended at the
+// end or everything already stored on a board shifts and is invalidated. Until then
+// this is a compile-time choice, and getNetworkStatus reports it as `dhcp` so the
+// app is never guessing which one is in force.
+//
+// false selects the static address below. DHCP is the better default on a desk and
+// the worse one on a machine: a printer that moves to a new lease is a printer the
+// app cannot find, and on a powerline or similar bridged link a DHCP server that
+// never answers leaves the board at 0.0.0.0 with a perfectly healthy PHY link.
+#define ETHERNET_DHCP false
+
+// Used only when ETHERNET_DHCP is false, and only through config(), which the
+// library requires BEFORE begin(): it reads static-or-DHCP from whether the address
+// it was handed is zero, and refuses a config() once the interface has started.
+//
+// Written as bare comma-separated octets so each one expands straight into an
+// IPAddress(a,b,c,d) constructor at the call site.
+//
+// Keep the address OUTSIDE the router's DHCP pool, or a lease handed to some other
+// device will collide with it. A FRITZ!Box serves .20-.200 by default, which puts
+// .210 above the pool and clear of the .255 broadcast address.
+#define ETHERNET_STATIC_IP      192,168,178,210
+#define ETHERNET_STATIC_GATEWAY 192,168,178,1
+#define ETHERNET_STATIC_NETMASK 255,255,255,0
+#define ETHERNET_STATIC_DNS     192,168,178,1
+
 #define NETWORK_CHECK_DELAY 100
 
 // --- The network control API -------------------------------------------------
@@ -521,6 +543,36 @@ typedef struct {
 #define MOVE_TO_ROTARY_Y_48V -55.442f  // Brushed 48V
 
 //Current sensor (U2 = INA220AIDGSR, register-compatible with the INA219)
+// --- Chamber oxygen sensor, DFRobot SEN0465 ----------------------------------
+// Its own I2C bus: I2C1 on GP34/GP35, the header the PCB labels for it, separate
+// from the current monitor's I2C0 on GP12/GP13. The pins are not interchangeable
+// -- RP2350 fixes I2C1 to SDA where (pin % 4) == 2 and SCL where it is 3, which
+// 34 and 35 satisfy and most other pairs do not.
+#define O2_SENSOR_SDA_PIN 34
+#define O2_SENSOR_SCL_PIN 35
+#define O2_SENSOR_I2C_CLOCK 100000
+
+// The address is set on the sensor itself, and DFRobot's own documentation gives
+// different factory defaults in different places (0x74 and 0x77 both appear), so
+// the address is FOUND rather than assumed: the series lives in 0x60-0x7F and the
+// bus is scanned across it once, then the hit is remembered.
+// Scanned across the whole standard 7-bit range rather than only the 0x60-0x7F
+// the series is documented to use: a sensor answering outside it would otherwise
+// be reported as absent, which is the one wrong answer worth ruling out first.
+#define O2_SENSOR_ADDR_FIRST 0x08
+#define O2_SENSOR_ADDR_LAST  0x77
+
+// The sensor speaks a 9-byte UART-style frame tunnelled over I2C, after a leading
+// register byte of 0. Reading is one command: "give me everything".
+#define O2_SENSOR_FRAME_LEN 9
+#define O2_SENSOR_REGISTER 0x00
+#define O2_SENSOR_FRAME_HEAD 0xFF
+#define O2_SENSOR_FRAME_ADDR 0x01
+#define O2_SENSOR_CMD_GET_ALL_DATA 0x88
+// Gas type byte for oxygen, so a sensor of a different gas on the same header is
+// reported as what it is instead of being read as oxygen.
+#define O2_SENSOR_GAS_TYPE_O2 0x05
+
 #define CURRENT_SENSOR_SDA_PIN 12
 #define CURRENT_SENSOR_SCL_PIN 13
 #define CURRENT_SENSOR_I2C_ADDRESS 0x40

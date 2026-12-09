@@ -2511,10 +2511,17 @@ does not. Measured over a 13.2 s run of it, 121 position samples: stage X, Y and
     0 Ω links). It never means "the network is down".
   - `linkUp` — the PHY sees a cable and a partner. False with `ethernetStarted` true is
     an unplugged lead or a dead switch port.
-  - `hasAddress` — DHCP has finished. False with `linkUp` true means no DHCP server
-    answered; watch `packetsSent` climb on the retry backoff while `packetsReceived`
-    stays at 0.
-- Addresses read `0.0.0.0` until DHCP completes. They are never omitted, so a client can
+  - `hasAddress` — the interface has an address. On DHCP that means the exchange
+    finished; false with `linkUp` true means no server answered, and `packetsSent` climbs
+    on the retry backoff (lwIP stretches it to one attempt a minute, so a stalled DHCP
+    looks almost frozen) while nothing comes back. On a static address it is true from
+    boot, because nothing has to be negotiated.
+  - `dhcp` — **which mode is actually in force**, from `ETHERNET_DHCP` in `Config.h`,
+    not a wish. False means the static address below it was compiled in. A machine is
+    better off static: one that moves to a new lease is one the app cannot find, and on a
+    bridged link (powerline, for instance) a DHCP server that never answers leaves the
+    board at `0.0.0.0` with a perfectly healthy PHY link.
+- On DHCP, addresses read `0.0.0.0` until it completes. They are never omitted, so a client can
   compare them like any other address.
 - `macAddress` is locally administered (`02:…`) and derived from the RP2350's unique board
   ID, so a machine keeps one address, and one DHCP lease, across reflashes, and two boards
@@ -2805,6 +2812,61 @@ traffic on the LAN (`ping` a few addresses, or just a broadcast) while the probe
 
 It costs 1.5 s of held lwIP lock, so it delays DHCP timers by that much. Harmless, but it is
 a diagnostic and not something to poll.
+
+---
+
+### 7.35 `getOxygen`
+
+Chamber oxygen, as a percentage **by volume** — the sensor's own unit, so nothing is
+converted on the way out.
+
+**Request:** `{"type":"get","getType":"getOxygen"}`
+
+```json
+{"result":"success","oxygenPercent":20.94,"oxygenAddress":"0x74","oxygenGasType":5,
+ "oxygenTemperature":24,"oxygenFrame":"FF 86 08 2E 05 02 00 18 AE"}
+```
+
+The sensor is a **DFRobot SEN0465** on CPU-B's **I2C1** header (`J5`, labelled *I2C Oxygen
+Sensor*), which is a different bus from the current monitor's I2C0. J5 is wired
+`1 = SDA, 2 = SCL, 3 = GND, 4 = 5V` — **not** DFRobot's own Gravity cable order
+(`GND, VCC, SDA, SCL`), so a Gravity lead plugged straight in is offset by two pins and
+powers nothing. Pin 4 is the board's logic 5 V rail, whose source is the `5V-USB` /
+`5V-PWR` jumper: with neither 24 V applied nor that jumper on `5V-USB`, the rail is dead
+and the sensor cannot answer.
+
+- The bus is **scanned** rather than assumed. DFRobot's own documentation gives different
+  factory addresses in different places, and the `A0`/`A1` switches move it anyway, so the
+  whole standard range is swept and whichever address answers is remembered. Later reads
+  cost one exchange, and the scan only repeats if that address goes quiet.
+- The sensor speaks a 9-byte UART-style frame tunnelled over I2C. `oxygenFrame` is that
+  reply verbatim; every other number here is derived from it, which is what tells a wrong
+  reading apart from a wrong parse.
+- `oxygenGasType` is `5` for oxygen. A different gas in the series on the same header is
+  reported as what it is instead of being read as oxygen.
+
+**When it cannot be read**, the reply says which of the three failures it was, and — this
+being the only thing on that header — answers the wiring question too:
+
+```json
+{"result":"failure","error":"o2SensorNotFound","oxygenDevicesFound":[],
+ "oxygenSdaIdle":"high","oxygenSclIdle":"high",
+ "oxygenWiring":"noDeviceEitherWay","oxygenDevicesIfSwapped":[]}
+```
+
+- `oxygenSdaIdle` / `oxygenSclIdle` — each line with the pins released. **Both `high`** is a
+  quiet, healthy bus with nothing answering on it: the pull-ups are on the board, so this is
+  also exactly what an unpowered or unplugged sensor looks like. Either one `low` is a short,
+  a dead pull-up rail, or a sensor holding the line down.
+- `oxygenWiring` — `sdaSclAsExpected`, `sdaSclSwapped`, or `noDeviceEitherWay`. The I2C
+  peripheral **cannot** answer this: RP2350 fixes I2C1 to SDA where `(pin % 4) == 2` and SCL
+  where it is 3, so GP34/GP35 are a legal pair in exactly one orientation and a swapped
+  sensor is unreachable by the hardware, indistinguishable from a missing one. So both
+  orientations are probed by driving the two pins **by hand**, which has no such constraint.
+- Nothing here runs until someone asks for a reading. Bring-up is deliberately **not** in
+  `setup()`: this board has twice been bricked by a peripheral that did not answer during
+  start-up, and a miswired sensor on a header must not be able to cost the supervisor its
+  boot.
 
 ---
 

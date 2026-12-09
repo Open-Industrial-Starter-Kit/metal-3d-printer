@@ -366,6 +366,7 @@ enum JsonValueGetType {
   GET_SPINDLE_TYPE,
   GET_NETWORK_STATUS,
   GET_ETHERNET_REGISTERS,
+  GET_OXYGEN,
   UNKNOWN_JSON_GET_TYPE
 };
 
@@ -409,6 +410,36 @@ enum JsonValueGetType {
 // Raw W5500 register dump. A diagnostic, not part of the machine API: it answers
 // "is the chip receiving at all", which linkUp and packetsReceived together cannot.
 #define JSON_VALUE_GET_ETHERNET_REGISTERS_STR "getEthernetRegisters"
+
+// Chamber oxygen, as a percentage by volume -- which is the sensor's own unit, so
+// nothing is converted. `oxygenPercent` is the answer; the rest of the reply is
+// there because this is the first thing to read that header and a bad wire looks
+// exactly like a bad address until you can see which one it was.
+#define JSON_VALUE_GET_OXYGEN_STR "getOxygen"
+#define JSON_KEY_OXYGEN_PERCENT_STR "oxygenPercent"
+#define JSON_KEY_OXYGEN_ADDRESS_STR "oxygenAddress"
+#define JSON_KEY_OXYGEN_GAS_TYPE_STR "oxygenGasType"
+#define JSON_KEY_OXYGEN_TEMPERATURE_STR "oxygenTemperature"
+#define JSON_KEY_OXYGEN_FRAME_STR "oxygenFrame"
+#define JSON_KEY_OXYGEN_DEVICES_STR "oxygenDevicesFound"
+#define JSON_VALUE_ERROR_O2_SENSOR_NOT_FOUND_STR "o2SensorNotFound"
+#define JSON_VALUE_ERROR_O2_SENSOR_NO_REPLY_STR "o2SensorNoReply"
+#define JSON_VALUE_ERROR_O2_SENSOR_BAD_CHECKSUM_STR "o2SensorBadChecksum"
+
+// Which way round the two lines are. The I2C peripheral cannot report this (see
+// the probe in the .ino), so it is answered by driving the pins by hand.
+#define JSON_KEY_OXYGEN_WIRING_STR "oxygenWiring"
+#define JSON_KEY_OXYGEN_SWAPPED_DEVICES_STR "oxygenDevicesIfSwapped"
+#define JSON_VALUE_OXYGEN_WIRING_OK_STR "sdaSclAsExpected"
+#define JSON_VALUE_OXYGEN_WIRING_SWAPPED_STR "sdaSclSwapped"
+#define JSON_VALUE_OXYGEN_WIRING_NO_DEVICE_STR "noDeviceEitherWay"
+
+// The idle level of each line, with the pins released and only the board's 4.7k
+// pull-ups holding them. This separates the two faults that otherwise both read
+// as "no device": a quiet bus with nothing on it (both high), and a line held
+// down by a short, a dead pull-up rail or an unpowered sensor (either one low).
+#define JSON_KEY_OXYGEN_SDA_LEVEL_STR "oxygenSdaIdle"
+#define JSON_KEY_OXYGEN_SCL_LEVEL_STR "oxygenSclIdle"
 
 //values for JSON_KEY_SET_TYPE
 enum JsonValueSetType {

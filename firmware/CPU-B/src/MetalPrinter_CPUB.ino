@@ -360,6 +360,160 @@ JsonUtil jsonUtil;
 EEPROMManager eepromManager;
 Adafruit_INA219 currentSensor(CURRENT_SENSOR_I2C_ADDRESS);
 
+// --- Chamber oxygen, DFRobot SEN0465 on I2C1 ---------------------------------
+// Brought up on first use rather than in setup(). setup() is where this board has
+// twice been bricked by a peripheral that did not answer (see the initEthernet
+// notes), and an absent or miswired sensor on a header must not be able to cost
+// the supervisor its boot. Nothing here runs until someone asks for a reading.
+bool isO2BusStarted = false;
+uint8_t o2SensorAddress = 0;        // 0 until a scan finds one
+
+// The checksum DFRobot's own library computes: the sum of bytes 1..6, negated.
+// Byte 0 (the 0xFF head) and byte 7 are NOT in it. That looks like a bug and is
+// not ours to fix -- it is what the sensor itself checks against, in both
+// directions, so a "corrected" version would be rejected by the device.
+static uint8_t o2FrameChecksum(const uint8_t *frame) {
+  uint8_t sum = 0;
+  for (uint8_t i = 1; i < 7; i++)
+    sum += frame[i];
+  return (uint8_t)((~sum) + 1);
+}
+
+static void o2BusStart() {
+  if (isO2BusStarted)
+    return;
+  Wire1.setSDA(O2_SENSOR_SDA_PIN);
+  Wire1.setSCL(O2_SENSOR_SCL_PIN);
+  Wire1.begin();
+  Wire1.setClock(O2_SENSOR_I2C_CLOCK);
+  isO2BusStarted = true;
+}
+
+// Scans I2C1 and returns how many devices answered, writing them into `found`.
+// The watchdog is fed as it goes: 32 addresses on a bus whose pull-ups might be
+// missing is the one place here that can take real time.
+static uint8_t o2ScanBus(uint8_t *found, uint8_t maxFound) {
+  o2BusStart();
+  uint8_t count = 0;
+  for (uint8_t addr = O2_SENSOR_ADDR_FIRST; addr <= O2_SENSOR_ADDR_LAST; addr++) {
+    Wire1.beginTransmission(addr);
+    if (Wire1.endTransmission() == 0 && count < maxFound)
+      found[count++] = addr;
+    feedCpubWatchdog();
+  }
+  return count;
+}
+
+// --- Telling "absent" apart from "SDA and SCL swapped" ----------------------
+// The I2C peripheral cannot answer this question. RP2350 fixes I2C1 to SDA where
+// (pin % 4) == 2 and SCL where it is 3, so GP34/GP35 are a legal pair in exactly
+// ONE orientation; wired the other way round the hardware cannot drive the bus at
+// all, and a swapped sensor is indistinguishable from a missing one.
+//
+// So the probe below drives the two lines by hand, which has no such constraint,
+// and is run once per orientation. Whichever one gets an ACK is how the sensor is
+// actually wired. Open-drain is emulated the only way it can be: released means
+// INPUT and let the 4.7k pull-up do it, never a driven HIGH -- two pushed HIGHs
+// into each other is what this is meant to avoid.
+#define O2_BITBANG_HALF_US 5
+
+static inline void o2LineRelease(uint8_t pin) { pinMode(pin, INPUT); }
+static inline void o2LineDriveLow(uint8_t pin) {
+  pinMode(pin, OUTPUT);
+  digitalWrite(pin, LOW);
+}
+
+// True if `addr` acknowledged. Leaves both lines released.
+static bool o2BitBangProbe(uint8_t sda, uint8_t scl, uint8_t addr) {
+  o2LineRelease(sda);
+  o2LineRelease(scl);
+  delayMicroseconds(O2_BITBANG_HALF_US);
+
+  // A line stuck low is a wiring or power fault, not a silent device, and
+  // clocking into it would only produce a confident-looking "no".
+  if (digitalRead(sda) == LOW || digitalRead(scl) == LOW)
+    return false;
+
+  o2LineDriveLow(sda);                       // START
+  delayMicroseconds(O2_BITBANG_HALF_US);
+  o2LineDriveLow(scl);
+  delayMicroseconds(O2_BITBANG_HALF_US);
+
+  uint8_t frame = (uint8_t)(addr << 1);      // address + write
+  for (int8_t bit = 7; bit >= 0; bit--) {
+    if ((frame >> bit) & 1)
+      o2LineRelease(sda);
+    else
+      o2LineDriveLow(sda);
+    delayMicroseconds(O2_BITBANG_HALF_US);
+    o2LineRelease(scl);
+    delayMicroseconds(O2_BITBANG_HALF_US);
+    o2LineDriveLow(scl);
+    delayMicroseconds(O2_BITBANG_HALF_US);
+  }
+
+  o2LineRelease(sda);                        // the device drives the ACK bit
+  delayMicroseconds(O2_BITBANG_HALF_US);
+  o2LineRelease(scl);
+  delayMicroseconds(O2_BITBANG_HALF_US);
+  bool acked = digitalRead(sda) == LOW;
+  o2LineDriveLow(scl);
+  delayMicroseconds(O2_BITBANG_HALF_US);
+
+  o2LineDriveLow(sda);                       // STOP
+  delayMicroseconds(O2_BITBANG_HALF_US);
+  o2LineRelease(scl);
+  delayMicroseconds(O2_BITBANG_HALF_US);
+  o2LineRelease(sda);
+  delayMicroseconds(O2_BITBANG_HALF_US);
+
+  return acked;
+}
+
+// Scans one orientation by hand. Hand-driving the pins takes them off the I2C
+// peripheral, so the caller has to let Wire1 be re-begun afterwards.
+static uint8_t o2BitBangScan(uint8_t sda, uint8_t scl, uint8_t *found, uint8_t maxFound) {
+  uint8_t count = 0;
+  for (uint8_t addr = O2_SENSOR_ADDR_FIRST; addr <= O2_SENSOR_ADDR_LAST; addr++) {
+    if (o2BitBangProbe(sda, scl, addr) && count < maxFound)
+      found[count++] = addr;
+    feedCpubWatchdog();
+  }
+  isO2BusStarted = false;
+  return count;
+}
+
+// One "give me everything" exchange. Returns true only on a 9-byte reply whose
+// checksum is the sensor's own, so a half-read or an unrelated device on the
+// header fails here instead of being parsed into a plausible-looking number.
+static bool o2ReadFrame(uint8_t addr, uint8_t *reply) {
+  uint8_t request[O2_SENSOR_FRAME_LEN] = {0};
+  request[0] = O2_SENSOR_FRAME_HEAD;
+  request[1] = O2_SENSOR_FRAME_ADDR;
+  request[2] = O2_SENSOR_CMD_GET_ALL_DATA;
+  request[O2_SENSOR_FRAME_LEN - 1] = o2FrameChecksum(request);
+
+  Wire1.beginTransmission(addr);
+  Wire1.write(O2_SENSOR_REGISTER);
+  for (uint8_t i = 0; i < O2_SENSOR_FRAME_LEN; i++)
+    Wire1.write(request[i]);
+  if (Wire1.endTransmission() != 0)
+    return false;
+
+  Wire1.beginTransmission(addr);
+  Wire1.write(O2_SENSOR_REGISTER);
+  if (Wire1.endTransmission() != 0)
+    return false;
+
+  uint8_t got = Wire1.requestFrom(addr, (uint8_t)O2_SENSOR_FRAME_LEN);
+  if (got != O2_SENSOR_FRAME_LEN)
+    return false;
+  for (uint8_t i = 0; i < O2_SENSOR_FRAME_LEN; i++)
+    reply[i] = Wire1.read();
+
+  return reply[O2_SENSOR_FRAME_LEN - 1] == o2FrameChecksum(reply);
+}
+
 // W5500 Ethernet on SPI0, interrupt driven on ETHERNET_INT_PIN (GP21).
 //
 // This core has a bug that bites either way round, so both halves of the
@@ -803,6 +957,20 @@ bool initEthernet() {
   // link no frames arrived, nothing was read slowly, and the board looked perfectly stable.
   // Both halves of the only correlation this bug ever showed.
   eth.setSPISettings(SPISettings(ETHERNET_SPI_MHZ * 1000000UL, MSBFIRST, SPI_MODE0));
+
+  // A static address has to be set here, before begin(). The library decides
+  // between DHCP and a static address from whether the address config() was given
+  // is zero, and it refuses a config() call once the interface has started -- so
+  // begin() first and config() after would silently stay on DHCP.
+  //
+  // Nothing is configured in the DHCP case: leaving the address at zero is what
+  // selects DHCP, and begin() then starts the client itself.
+  if (!ETHERNET_DHCP) {
+    eth.config(IPAddress(ETHERNET_STATIC_IP),
+               IPAddress(ETHERNET_STATIC_GATEWAY),
+               IPAddress(ETHERNET_STATIC_NETMASK),
+               IPAddress(ETHERNET_STATIC_DNS));
+  }
 
   // False means the W5500 did not answer at all, which is the one failure
   // worth separating: an unplugged cable still starts the interface.
@@ -8501,6 +8669,119 @@ void handleJsonGet(){
 
       break;
 
+    }
+
+  case GET_OXYGEN:
+    {
+      uint8_t found[O2_SENSOR_ADDR_LAST - O2_SENSOR_ADDR_FIRST + 1];
+      uint8_t foundCount = 0;
+
+      // A remembered address is tried first and the bus is only rescanned if it
+      // has stopped answering, so a normal reading costs one exchange, not 32.
+      uint8_t reply[O2_SENSOR_FRAME_LEN] = {0};
+      bool haveFrame = false;
+
+      if (o2SensorAddress != 0)
+        haveFrame = o2ReadFrame(o2SensorAddress, reply);
+
+      if (!haveFrame) {
+        foundCount = o2ScanBus(found, sizeof(found));
+        for (uint8_t i = 0; i < foundCount && !haveFrame; i++) {
+          if (o2ReadFrame(found[i], reply)) {
+            o2SensorAddress = found[i];
+            haveFrame = true;
+          }
+        }
+      }
+
+      char addressText[7];
+
+      if (!haveFrame) {
+        responseJsonBuffer[JSON_KEY_RESULT_STR] = JSON_VALUE_RESULT_FAILURE_STR;
+        responseJsonBuffer[JSON_KEY_ERROR_STR] = foundCount == 0
+          ? JSON_VALUE_ERROR_O2_SENSOR_NOT_FOUND_STR
+          : JSON_VALUE_ERROR_O2_SENSOR_NO_REPLY_STR;
+
+        // Whatever did answer the scan is named: on a first bring-up the useful
+        // question is not "is it broken" but "is anything on this header at all".
+        JsonArray devices = responseJsonBuffer.createNestedArray(JSON_KEY_OXYGEN_DEVICES_STR);
+        for (uint8_t i = 0; i < foundCount; i++) {
+          snprintf(addressText, sizeof(addressText), "0x%02X", found[i]);
+          devices.add(addressText);
+        }
+
+        // Nothing answered the peripheral, so now find out whether that is because
+        // there is no sensor or because the two lines are the other way round.
+        uint8_t swapped[O2_SENSOR_ADDR_LAST - O2_SENSOR_ADDR_FIRST + 1];
+        uint8_t normalCount = o2BitBangScan(O2_SENSOR_SDA_PIN, O2_SENSOR_SCL_PIN,
+                                            found, sizeof(found));
+        uint8_t swappedCount = o2BitBangScan(O2_SENSOR_SCL_PIN, O2_SENSOR_SDA_PIN,
+                                             swapped, sizeof(swapped));
+
+        // Released, so what is read is whatever the pull-ups and the attached
+        // device do to the line -- not anything this firmware is driving.
+        o2LineRelease(O2_SENSOR_SDA_PIN);
+        o2LineRelease(O2_SENSOR_SCL_PIN);
+        delayMicroseconds(O2_BITBANG_HALF_US);
+        responseJsonBuffer[JSON_KEY_OXYGEN_SDA_LEVEL_STR] =
+          digitalRead(O2_SENSOR_SDA_PIN) == HIGH ? "high" : "low";
+        responseJsonBuffer[JSON_KEY_OXYGEN_SCL_LEVEL_STR] =
+          digitalRead(O2_SENSOR_SCL_PIN) == HIGH ? "high" : "low";
+
+        responseJsonBuffer[JSON_KEY_OXYGEN_WIRING_STR] =
+            normalCount  > 0 ? JSON_VALUE_OXYGEN_WIRING_OK_STR
+          : swappedCount > 0 ? JSON_VALUE_OXYGEN_WIRING_SWAPPED_STR
+                             : JSON_VALUE_OXYGEN_WIRING_NO_DEVICE_STR;
+
+        JsonArray swappedDevices =
+            responseJsonBuffer.createNestedArray(JSON_KEY_OXYGEN_SWAPPED_DEVICES_STR);
+        for (uint8_t i = 0; i < swappedCount; i++) {
+          snprintf(addressText, sizeof(addressText), "0x%02X", swapped[i]);
+          swappedDevices.add(addressText);
+        }
+
+        serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
+        sendJsonResponse();
+        break;
+      }
+
+      // byte2/byte3 are the concentration, byte5 says where its decimal point
+      // sits, and the sensor's unit is already % by volume -- so this is the
+      // percentage the operator asked for, not something scaled into one.
+      uint16_t raw = ((uint16_t)reply[2] << 8) | reply[3];
+      float percent = raw;
+      if (reply[5] == 1)
+        percent = raw * 0.1f;
+      else if (reply[5] == 2)
+        percent = raw * 0.01f;
+
+      snprintf(addressText, sizeof(addressText), "0x%02X", o2SensorAddress);
+
+      responseJsonBuffer[JSON_KEY_OXYGEN_PERCENT_STR] = percent;
+      responseJsonBuffer[JSON_KEY_OXYGEN_ADDRESS_STR] = addressText;
+      responseJsonBuffer[JSON_KEY_OXYGEN_GAS_TYPE_STR] = reply[4];
+      responseJsonBuffer[JSON_KEY_OXYGEN_TEMPERATURE_STR] =
+        (float)(((uint16_t)reply[6] << 8) | reply[7]);
+
+      // The raw frame goes out too, while this header is new: every number above
+      // is derived from these nine bytes, so seeing them is how a wrong reading
+      // gets told apart from a wrong parse.
+      char frameText[O2_SENSOR_FRAME_LEN * 3];
+      for (uint8_t i = 0; i < O2_SENSOR_FRAME_LEN; i++)
+        snprintf(frameText + i * 3, 4, "%02X ", reply[i]);
+      frameText[O2_SENSOR_FRAME_LEN * 3 - 1] = '\0';
+      responseJsonBuffer[JSON_KEY_OXYGEN_FRAME_STR] = frameText;
+
+      responseJsonBuffer[JSON_KEY_RESULT_STR] = reply[4] == O2_SENSOR_GAS_TYPE_O2
+        ? JSON_VALUE_RESULT_SUCCESS_STR
+        : JSON_VALUE_RESULT_FAILURE_STR;
+      if (reply[4] != O2_SENSOR_GAS_TYPE_O2)
+        responseJsonBuffer[JSON_KEY_ERROR_STR] = JSON_VALUE_ERROR_O2_SENSOR_BAD_CHECKSUM_STR;
+
+      serializeJson(responseJsonBuffer, jsonResponseCharBuffer, JSON_BUFFER_SIZE);
+      sendJsonResponse();
+
+      break;
     }
 
   case GET_NETWORK_STATUS:
