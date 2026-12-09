@@ -23,7 +23,8 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QPainter, QPixmap, QFont, QFontMetrics, QColor, QCursor
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QWidget, QLabel, QGraphicsOpacityEffect, QPushButton,
+    QWidget, QLabel, QGraphicsOpacityEffect, QPushButton, QHBoxLayout,
+    QButtonGroup,
 )
 
 from ui.theme import BG
@@ -53,6 +54,12 @@ _TITLE_H, _SUB_H, _SPIN_H = 47.2, 39.1, 140.4          # element heights
 _TITLE_C = (959.25 / _ART_W, 339.10 / _ART_H)          # normalised centres
 _SUB_C   = (959.55 / _ART_W, 486.05 / _ART_H)
 _SPIN_CP = (955.15 / _ART_W, 652.80 / _ART_H)
+_LINK_C  = (959.25 / _ART_W, 800.00 / _ART_H)          # link selector, under the spinner
+
+#: Transport choices offered on the splash, in the order shown. The values are
+#: AutoTransport's PREFER_* constants; they travel to Connection
+#: .set_transport_preference() untouched.
+LINK_CHOICES = (("auto", "Auto"), ("usb", "USB"), ("ethernet", "Ethernet"))
 
 
 def _svg_pixmap(path: str, height: int) -> QPixmap:
@@ -194,6 +201,7 @@ class SplashOverlay(QWidget):
     whole overlay fades out over 450 ms."""
 
     offline_requested = Signal()   # the "develop offline" button was pressed
+    link_preference_changed = Signal(str)   # "auto" | "usb" | "ethernet"
 
     _INTRO_HOLD_MS = 1200
     _TRANS_MS = 600
@@ -228,6 +236,39 @@ class SplashOverlay(QWidget):
         self._offline_btn.setGraphicsEffect(self._off_eff)
         self._off_eff.setOpacity(0.0)
 
+        # Link selector. The right panel can switch transport too, but only once
+        # connected -- and the reason to switch is usually that you are NOT.
+        # One container with one opacity effect, rather than three: the effect
+        # bookkeeping below has to take every child off before the outer fade.
+        self._link_box = QWidget(self)
+        self._link_box.setStyleSheet(TRANSPARENT)
+        lb = QHBoxLayout(self._link_box)
+        lb.setContentsMargins(0, 0, 0, 0)
+        self._link_btns: dict[str, QPushButton] = {}
+        self._link_group = QButtonGroup(self._link_box)
+        self._link_group.setExclusive(True)
+        for value, label in LINK_CHOICES:
+            b = QPushButton(label, self._link_box)
+            b.setCheckable(True)
+            b.setCursor(QCursor(Qt.PointingHandCursor))
+            b.clicked.connect(
+                lambda _c=False, v=value: self.link_preference_changed.emit(v))
+            self._link_group.addButton(b)
+            lb.addWidget(b)
+            self._link_btns[value] = b
+        self._link_btns["auto"].setChecked(True)
+        self._link_eff = QGraphicsOpacityEffect(self._link_box)
+        self._link_box.setGraphicsEffect(self._link_eff)
+        self._link_eff.setOpacity(0.0)
+
+    def set_link_preference(self, value: str) -> None:
+        """Show which transport is pinned, without emitting the change back.
+
+        setChecked() does not fire clicked(), so this cannot loop with the
+        signal that drove it."""
+        btn = self._link_btns.get(value) or self._link_btns["auto"]
+        btn.setChecked(True)
+
     # ── responsive layout (scale design metrics to the live window) ──────────────
 
     def resizeEvent(self, _e):
@@ -247,6 +288,7 @@ class SplashOverlay(QWidget):
             self._cur_sh = sh
         self._spinner.set_glyph_size(sp)
         self._style_offline_btn()
+        self._style_link_box()
         self._position_all()
 
     def _style_offline_btn(self):
@@ -263,6 +305,23 @@ class SplashOverlay(QWidget):
         """)
         b.adjustSize()
 
+    def _style_link_box(self):
+        self._link_box.layout().setSpacing(px(8))
+        for b in self._link_btns.values():
+            b.setStyleSheet(f"""
+                QPushButton {{
+                    background: transparent; color: #8A8A8A;
+                    border: 1px solid #C8C8C8; border-radius: {px(16)}px;
+                    padding: {px(7)}px {px(18)}px; font-size: {fs(13)}px;
+                }}
+                QPushButton:hover   {{ background: #ECECEC; color: #5A5A5A;
+                                       border-color: #B0B0B0; }}
+                QPushButton:checked {{ background: #FFFFFF; color: {_SPIN_C};
+                                       border-color: #8A8A8A; font-weight: bold; }}
+            """)
+            b.adjustSize()
+        self._link_box.adjustSize()
+
     def _position_all(self):
         """Lay the three elements out for the current animation progress."""
         w, h = self.width(), self.height()
@@ -275,6 +334,7 @@ class SplashOverlay(QWidget):
                          round(tcy - self._title.height() / 2))
         self._place(self._sub, _SUB_C, w, h)
         self._spinner.place_center(_SPIN_CP[0] * w, _SPIN_CP[1] * h)
+        self._place(self._link_box, _LINK_C, w, h)
         # Offline button pinned to the top-right corner with a small margin.
         m = px(16)
         b = self._offline_btn
@@ -309,11 +369,17 @@ class SplashOverlay(QWidget):
             self._off_eff = QGraphicsOpacityEffect(self._offline_btn)
             self._offline_btn.setGraphicsEffect(self._off_eff)
             self._offline_btn.show()
+        if self._link_eff is None:
+            self._link_eff = QGraphicsOpacityEffect(self._link_box)
+            self._link_box.setGraphicsEffect(self._link_eff)
+            self._link_box.show()
 
     def _drop_child_effects(self):
         # A child that is still faded out is hidden instead, so losing its
         # effect cannot flash it up at full opacity during the fade.
-        for w, eff in ((self._sub, self._sub_eff), (self._offline_btn, self._off_eff)):
+        for w, eff in ((self._sub, self._sub_eff),
+                       (self._offline_btn, self._off_eff),
+                       (self._link_box, self._link_eff)):
             if eff is None:
                 continue
             if eff.opacity() < 0.5:
@@ -321,6 +387,7 @@ class SplashOverlay(QWidget):
             w.setGraphicsEffect(None)
         self._sub_eff = None
         self._off_eff = None
+        self._link_eff = None
 
     def _set_phase_t(self, t: float):
         """Drive the intro→searching progress (0..1): title position + fade-ins."""
@@ -329,8 +396,10 @@ class SplashOverlay(QWidget):
         self._sub_eff.setOpacity(t)
         self._spinner.set_opacity(t)
         self._off_eff.setOpacity(t)
-        # Only clickable once it has faded in, so it can't be hit during intro.
+        self._link_eff.setOpacity(t)
+        # Only clickable once faded in, so neither can be hit during the intro.
         self._offline_btn.setEnabled(t > 0.99)
+        self._link_box.setEnabled(t > 0.99)
         self._position_all()
 
     def _start_intro(self):

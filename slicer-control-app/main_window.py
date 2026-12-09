@@ -235,6 +235,11 @@ class MainWindow(QMainWindow):
         # Developer offline mode: the splash's "Develop offline" button simulates
         # a connected, idle machine so the UI can be used without any hardware.
         self._splash.offline_requested.connect(self._enter_offline)
+        # Pick the transport from the splash, where you are when the hunt is
+        # failing. Same call the right panel's Link row makes once connected.
+        self._splash.link_preference_changed.connect(
+            self._conn.set_transport_preference)
+        self._splash.set_link_preference(self._conn.transport_preference())
 
         # The app menu is unreachable while a job runs/holds, while homing
         # or while a procedure is busy (Android parity, App.tsx ~10449).
@@ -532,6 +537,7 @@ class MainWindow(QMainWindow):
             self._splash.finish()
         else:
             self._status_bar.update_text("Disconnected — searching for machine…")
+            self._splash.set_link_preference(self._conn.transport_preference())
             self._splash.search()
 
     def _enter_offline(self) -> None:

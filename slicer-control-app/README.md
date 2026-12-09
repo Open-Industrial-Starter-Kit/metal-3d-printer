@@ -27,8 +27,8 @@ passthrough — see [`../firmware/CPU-C/README.md`](../firmware/CPU-C/README.md)
 ## Connection
 
 **USB serial if a board is plugged in, Ethernet if one is not.** The app picks the
-transport itself; there is nothing to choose in the UI. CPU-B serves the same
-newline-delimited JSON protocol on both, so nothing else in the app changes with it.
+transport itself unless told otherwise. CPU-B serves the same newline-delimited JSON
+protocol on both, so nothing else in the app changes with it.
 
 **USB serial.** The app probes serial ports with `{"type":"serialPing"}` at 2,000,000 baud
 and connects to the one that answers **as CPU-B**. CPU-C has its own USB port for bring-up
@@ -61,8 +61,13 @@ Two things worth knowing about the Ethernet link:
 - **There is no authentication.** Anyone who can reach the machine on the network can
   command it. Keep it on a network where that is acceptable.
 
-**To choose the transport, click the `Link` line.** It switches to the other one and
-reconnects: from Ethernet to USB, from USB (or no link) to Ethernet. The choice is a pin, not
+**To choose the transport there are two places.** On the searching splash, an
+`Auto` / `USB` / `Ethernet` selector sits under the spinner — that is where you are when the
+hunt is failing, which is usually when the choice matters. Once connected, click the `Link`
+line in the right-hand column: it switches to the other one and
+reconnects: from Ethernet to USB, from USB (or no link) to Ethernet. Both drive the same
+`Connection.set_transport_preference()`, and the splash shows whichever is in force
+whenever it reappears. The choice is a pin, not
 a one-off — after a pin, a dropped link comes back on the same transport instead of falling
 back, so a USB cable left plugged in for debugging no longer takes over an Ethernet session.
 `METALPRINTER_TRANSPORT=ethernet` (or `usb`) pins it from the start; anything else means
