@@ -128,14 +128,10 @@ class RightPanel(QFrame):
         # The A axis (powder reservoir) stays visible: this machine has one.
 
         # ── Galvo field position ────────────────────────────────────────────
-        # Deliberately a separate block with its own heading, not two more axis
-        # rows. The machine has two XY systems -- the gantry above and the
-        # mirrors here -- and a bare "X" under the stage rows would read as a
-        # sixth stage axis. These are mm of scan field, have no work zero and
-        # no zero button, and come from CPU-C rather than GRBL.
-        self._galvo_hdr = lbl("GALVO FIELD", sz=10, bold=True, color=TXT3)
-        self._coords_lay.addWidget(self._galvo_hdr)
-
+        # No heading: the G prefix already does that work. These are mm of scan
+        # field, have no work zero and no zero button, and come from CPU-C
+        # rather than GRBL -- which is why they are not two more axis rows and
+        # why a bare "X" here would wrongly read as a sixth stage axis.
         self._galvo_vals: dict[str, QLabel] = {}
         for axis in ["X", "Y"]:
             frame = QFrame()
@@ -153,6 +149,37 @@ class RightPanel(QFrame):
             row.addWidget(v)
             row.addStretch()
             self._coords_lay.addWidget(frame)
+
+        # ── Chamber oxygen ──────────────────────────────────────────────────
+        # Sits with the coordinates rather than with the metric cards below
+        # because it is read the same way they are not: it is a single number
+        # from a sensor on CPU-B's own I2C1 header, not something derived from
+        # a motion report. The unit is the sensor's own -- percent by volume --
+        # so nothing is converted on the way here.
+        #
+        # Dashes, not 0.00, until a reading arrives. Zero percent oxygen is a
+        # meaningful and alarming value on this machine, so it must never be
+        # what "no sensor yet" looks like.
+        o2_frame = QFrame()
+        o2_frame.setStyleSheet(TRANSPARENT_NO_BORDER)
+        o2_row = QHBoxLayout(o2_frame)
+        o2_row.setContentsMargins(0, 0, 0, 0)
+        self._axis_rows.append(o2_row)
+
+        self._o2_lbl = lbl("O\u2082", sz=16, bold=True, color=TXT2)
+        self._axis_letters.append(self._o2_lbl)
+        o2_row.addWidget(self._o2_lbl)
+
+        self._o2_val = lbl("--.--", sz=15, bold=True)
+        o2_row.addWidget(self._o2_val)
+        self._o2_unit = lbl("%", sz=10, color=TXT3)
+        o2_row.addWidget(self._o2_unit)
+        o2_row.addStretch()
+        o2_frame.setToolTip(
+            "Chamber oxygen, percent by volume.\n"
+            "DFRobot SEN0465 on CPU-B's I2C1 header (GP34/GP35).\n"
+            "Dashes mean no reading yet -- not zero percent.")
+        self._coords_lay.addWidget(o2_frame)
 
         self._lay.addWidget(coords)
 
@@ -269,6 +296,19 @@ class RightPanel(QFrame):
         """CPU-C's commanded mirror position, in mm of scan field."""
         self._galvo_vals["X"].setText(f"{x:.3f}")
         self._galvo_vals["Y"].setText(f"{y:.3f}")
+
+    def set_oxygen(self, percent) -> None:
+        """Chamber oxygen in percent by volume, or None when unknown.
+
+        None is the sensor not answering -- unplugged, in UART mode, or not yet
+        polled -- and shows as dashes. It is deliberately NOT shown as 0.00,
+        because on a machine whose whole point is an inert chamber a reading of
+        zero oxygen is a real state and must not be ambiguous with no reading.
+        """
+        if percent is None:
+            self._o2_val.setText("--.--")
+            return
+        self._o2_val.setText(f"{float(percent):.2f}")
 
     def set_galvo_power(self, state) -> None:
         """Show CPU-C's galvo power: True, False, or None for not yet known."""
@@ -433,6 +473,8 @@ class RightPanel(QFrame):
         self.set_laser_power(conn.laser_power, conn.laser_sequence)
         conn.galvo_position_changed.connect(self.set_galvo_position)
         self.set_galvo_position(*conn.galvo_position)
+        conn.oxygen_changed.connect(self.set_oxygen)
+        self.set_oxygen(conn.oxygen_percent)
         # Work-zero an axis (set the job/work coordinate origin) — these are
         # 'set' messages, not commands.
         self._zero_btns["X"].clicked.connect(lambda: conn.set("setJobX", jobX=0.0))

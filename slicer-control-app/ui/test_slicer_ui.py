@@ -753,6 +753,8 @@ def the_fiber_button_is_dead_for_the_whole_power_sequence():
         laser_red_light_changed = Signal(bool)
         machine_flags_changed = Signal(dict); feed_rate_changed = Signal(object)
         diode_power_changed = Signal(float); fiber_power_changed = Signal(float, bool)
+        oxygen_changed = Signal(object)
+        oxygen_percent = None
         galvo_power = None; galvo_position = (0.0, 0.0)
         laser_power = False; laser_sequence = 0
         laser_red_light = False

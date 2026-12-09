@@ -658,6 +658,10 @@ class Connection(QObject):
     laser_red_light_changed   = Signal(bool)
     #: CPU-C's commanded mirror position, in mm of scan field: (x, y).
     galvo_position_changed    = Signal(float, float)
+    #: Chamber oxygen, percent by volume -- or None when the sensor does not
+    #: answer. `object`, not `float`, precisely so None can be carried: the
+    #: difference between "no sensor" and "no oxygen" matters here.
+    oxygen_changed            = Signal(object)
     # A job ran to its end: (fileName, run seconds). Not emitted for a job the
     # app stopped, an alarm, or a dropped connection — see _watch_job.
     job_finished              = Signal(str, float)
@@ -695,6 +699,9 @@ class Connection(QObject):
         self._laser_seq: int = 0
         #: CPU-C's last reported mirror position (mm of field).
         self._galvo_pos: tuple[float, float] = (0.0, 0.0)
+        #: None, not 0.0: nothing has been read yet, and on this machine
+        #: zero percent oxygen is a real reading rather than a missing one.
+        self._oxygen_percent = None
         #: Laser setpoints, as percentages. Two separate lasers: the diode
         #: on the gantry runs off grbl's spindle output via CPU-A, the
         #: fiber off CPU-C's own PWM. Neither is a measurement -- both are
@@ -914,6 +921,22 @@ class Connection(QObject):
             self._send_silent(msg)
         else:
             self.send(msg)
+
+    def request_oxygen(self, silent: bool = False) -> None:
+        """Ask CPU-B for a chamber oxygen reading.
+
+        CPU-B's own sensor, on its I2C1 header -- not a CPU-C passthrough, so
+        this carries no `target`."""
+        msg = {"type": "get", "getType": "getOxygen"}
+        if silent:
+            self._send_silent(msg)
+        else:
+            self.send(msg)
+
+    @property
+    def oxygen_percent(self):
+        """Last reported chamber oxygen in percent, or None if unknown."""
+        return self._oxygen_percent
 
     @property
     def diode_power(self) -> float:
@@ -1638,6 +1661,11 @@ class Connection(QObject):
             # dedicated CPU-C link, not the job stream.
             if t % 2 == 1:
                 self.request_galvo_status(silent=True)
+            # Oxygen every 5 s. An electrochemical cell responds in tens of
+            # seconds, so polling it faster would only add traffic; offset from
+            # the other 5 s pollers so the three do not land on one tick.
+            if t % 5 == 3:
+                self.request_oxygen(silent=True)
             if t % 5 == 1:
                 self._send_silent({"type": "get", "getType": "fileList"})
                 self._send_silent({"type": "get", "getType": "openedGcodeFileName"})
@@ -1815,6 +1843,29 @@ class Connection(QObject):
                           and bool(p.pop("_truncated", False)))
 
         ok = p.get("result") == "success"
+
+        # Chamber oxygen. This is CPU-B's OWN sensor, so it is routed here and
+        # not in _route_cpuc: that method only ever sees replies tagged
+        # `"from":"cpuc"`, and a getOxygen reply carries no such tag, so a copy
+        # of this placed there is simply never reached.
+        #
+        # The failure replies are routed too, and map to None. A sensor that has
+        # stopped answering has to clear the reading rather than leave the last
+        # good number sitting on screen looking live -- on a machine that melts
+        # metal under inert gas, a stale oxygen number is worse than none.
+        if "oxygenPercent" in p:
+            try:
+                percent = float(p["oxygenPercent"])
+            except (TypeError, ValueError):
+                percent = None
+            if percent != self._oxygen_percent:
+                self._oxygen_percent = percent
+                self.oxygen_changed.emit(percent)
+        elif p.get("error") in ("o2SensorNotFound", "o2SensorNoReply",
+                                "o2SensorBadChecksum"):
+            if self._oxygen_percent is not None:
+                self._oxygen_percent = None
+                self.oxygen_changed.emit(None)
 
         # Machine status
         if ok and "machineStatus" in p:

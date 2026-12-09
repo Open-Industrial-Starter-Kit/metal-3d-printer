@@ -190,6 +190,19 @@ the firmware has no continuous jog for either, so holding does not start one. Th
 **The A axis** also shows its position in the right panel permanently — it used to appear
 only in Rotary Mode.
 
+**The galvo field position** sits straight under the stage axes as **GX** and **GY**, with
+no heading of its own — the `G` prefix already says what they are. They are mm of scan
+field, come from CPU-C rather than grbl, and have no work zero and no zero button, which is
+why they are not simply two more axis rows.
+
+**Chamber oxygen** follows them, as **O₂ … %**. It is CPU-B's own sensor (a DFRobot SEN0465
+on its I2C1 header), polled every 5 s over the JSON API — an electrochemical cell responds
+in tens of seconds, so there is nothing to gain from asking faster. It reads `--.--` until a
+reading arrives, and goes back to `--.--` if the sensor stops answering: **dashes are not
+zero**. On a machine whose chamber has to stay inert, 0.00 % is a real and meaningful
+reading, so it must never be what "no sensor" looks like, and a stale number left sitting
+there would be worse than none.
+
 **Three read-outs sit at the foot of the right panel, from three different sources**, which
 is why each carries a tooltip naming its own. **Feed Rate** is the *gantry's* alone: grbl's
 number, reported by CPU-A through CPU-B. It says nothing about the mirrors — CPU-C has its
