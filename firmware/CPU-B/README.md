@@ -2823,9 +2823,13 @@ converted on the way out.
 **Request:** `{"type":"get","getType":"getOxygen"}`
 
 ```json
-{"result":"success","oxygenPercent":20.94,"oxygenAddress":"0x74","oxygenGasType":5,
- "oxygenTemperature":24,"oxygenFrame":"FF 86 08 2E 05 02 00 18 AE"}
+{"oxygenPercent":20.9,"oxygenAddress":"0x77","oxygenGasType":5,
+ "oxygenTemperature":23.05997,"oxygenFrame":"FF 88 00 D1 05 01 02 13 9F","result":"success"}
 ```
+
+Read that frame against the reply and the parse checks itself: `00 D1` is 209, the decimals
+byte `01` scales it by 0.1, and 20.9 % is air. The checksum is the two's complement of
+bytes 1-6, `0x9F` here.
 
 The sensor is a **DFRobot SEN0465** on CPU-B's **I2C1** header (`J5`, labelled *I2C Oxygen
 Sensor*), which is a different bus from the current monitor's I2C0. J5 is wired
@@ -2844,6 +2848,18 @@ and the sensor cannot answer.
   reading apart from a wrong parse.
 - `oxygenGasType` is `5` for oxygen. A different gas in the series on the same header is
   reported as what it is instead of being read as oxygen.
+- `oxygenTemperature` is degrees Celsius, **converted**. Bytes 6-7 of the frame are the
+  sensor's on-board thermistor as a raw 10-bit ADC count, not a temperature: shipped
+  unconverted it put `533` in a field called temperature. The conversion is DFRobot's own
+  -- a divider against a 10k NTC, then Steinhart-Hart with B = 3380.13 referenced at 25 °C
+  -- and it is guarded at both ends of the range, because a count of 0 sends the logarithm
+  to negative infinity and a full-scale count divides by zero. Neither can reach the JSON
+  as a NaN; the field is simply absent instead.
+- The reply buffer is **cleared first**, as every getter here must. It is shared and there
+  is no central clear, so a getter that forgets ships whatever the previous reply left in
+  it -- and since the app routes machine and job position out of any reply carrying those
+  keys, a stale position riding out on a five-second oxygen poll would quietly overwrite
+  the live one on screen.
 
 **When it cannot be read**, the reply says which of the three failures it was, and — this
 being the only thing on that header — answers the wiring question too:

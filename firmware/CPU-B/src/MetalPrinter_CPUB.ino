@@ -8673,6 +8673,14 @@ void handleJsonGet(){
 
   case GET_OXYGEN:
     {
+      // The reply buffer is shared and is NOT cleared centrally -- every other
+      // getter clears it itself, and one that forgets ships whatever the last
+      // reply left in it. That is not cosmetic here: the app routes machine and
+      // job position out of any reply carrying those keys, so a stale position
+      // riding out on a five-second oxygen poll would quietly overwrite the live
+      // one on screen.
+      clearResponseJsonBuffer();
+
       uint8_t found[O2_SENSOR_ADDR_LAST - O2_SENSOR_ADDR_FIRST + 1];
       uint8_t foundCount = 0;
 
@@ -8760,8 +8768,23 @@ void handleJsonGet(){
       responseJsonBuffer[JSON_KEY_OXYGEN_PERCENT_STR] = percent;
       responseJsonBuffer[JSON_KEY_OXYGEN_ADDRESS_STR] = addressText;
       responseJsonBuffer[JSON_KEY_OXYGEN_GAS_TYPE_STR] = reply[4];
-      responseJsonBuffer[JSON_KEY_OXYGEN_TEMPERATURE_STR] =
-        (float)(((uint16_t)reply[6] << 8) | reply[7]);
+      // bytes 6-7 are the on-board thermistor as a raw 10-bit ADC count, NOT a
+      // temperature: shipping it unconverted put 533 in a field called
+      // "temperature". This is DFRobot's own conversion -- a divider against a
+      // 10k NTC, then Steinhart-Hart with B = 3380.13 referenced at 25 C.
+      //
+      // Guarded because the maths has two holes: an ADC count of 0 sends the
+      // logarithm to negative infinity, and a count at full scale divides by
+      // zero. Neither should occur on a 10-bit reading, and neither may reach
+      // the JSON as a NaN that the app would have to parse.
+      uint16_t tempAdc = ((uint16_t)reply[6] << 8) | reply[7];
+      float vpd3 = 3.0f * (float)tempAdc / 1024.0f;
+      if (vpd3 > 0.0f && vpd3 < 3.0f) {
+        float rth = vpd3 * 10000.0f / (3.0f - vpd3);
+        responseJsonBuffer[JSON_KEY_OXYGEN_TEMPERATURE_STR] =
+          1.0f / (1.0f / (273.15f + 25.0f)
+                  + (1.0f / 3380.13f) * log(rth / 10000.0f)) - 273.15f;
+      }
 
       // The raw frame goes out too, while this header is new: every number above
       // is derived from these nine bytes, so seeing them is how a wrong reading
