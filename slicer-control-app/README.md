@@ -187,6 +187,17 @@ it is a horizontal row under the XY pad and has a step row of its own. Both are 
 the firmware has no continuous jog for either, so holding does not start one. They send
 `moveA` and `moveB` — `moveB` works but is undocumented in CPU-B's README.
 
+**Z, A and B jog inverted, and start at 1 mm.** The arrow that reads as "up" (or "right"
+for B) sends the *negative* machine direction on all three, matching the Y pad, which was
+already inverted. Their step size preselects **1 mm** rather than the 10 mm X and Y use:
+these three carry the bed, the reservoir piston and the recoater, where a mistaken tap at
+10 mm is a layer height out rather than a nudge.
+
+This is a button-to-sign mapping only — `_Y`, `_Z`, `_A` and `_B` in `controls.py`, each
+flippable to `+1` on its own. It is **not** an axis direction change: a program's own moves
+are unaffected and the position read-out still counts in machine direction. An axis running
+the wrong way during a *job* is grbl's `$3` invert mask on CPU-A, not this.
+
 **The A axis** also shows its position in the right panel permanently — it used to appear
 only in Rotary Mode.
 

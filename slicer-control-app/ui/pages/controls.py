@@ -1134,13 +1134,16 @@ class ControlsPage(QWidget):
         sl.addWidget(_section_header("Step Size (mm)"))
         # 7 segments (0.01 … 50): a smaller per-segment minimum keeps this pill's
         # footprint within the X/Y 6-segment rows so the panel width is unchanged.
-        # default=5 → 10 mm stays preselected after prepending the two fine steps.
-        self._step_z = StepSizeRow("Z", default=5, values=_Z_STEP_VALUES,
+        # default=3 → 1 mm preselected (index into _Z_STEP_VALUES, not a size).
+        # Z, A and B all start at 1 mm: these three carry the powder bed, the
+        # reservoir piston and the recoater, where a mistaken tap at the old
+        # 10 mm is a layer height out rather than a nudge.
+        self._step_z = StepSizeRow("Z", default=3, values=_Z_STEP_VALUES,
                                    cmin=0.01, cmax=50.0, min_seg_w=30)
         sl.addWidget(self._step_z)
         # A is the powder reservoir piston: vertical, same step ladder and the
         # same speed pill as Z, so it lives in this section with it.
-        self._step_a = StepSizeRow("A", default=5, values=_Z_STEP_VALUES,
+        self._step_a = StepSizeRow("A", default=3, values=_Z_STEP_VALUES,
                                    cmin=0.01, cmax=100.0)
         sl.addWidget(self._step_a)
         sl.addWidget(_section_header("Speed (mm/s)"))
@@ -1150,7 +1153,7 @@ class ControlsPage(QWidget):
         sl.addWidget(hline())
         sl.addWidget(lbl("B", sz=14, bold=True))
         sl.addWidget(_section_header("Step Size (mm)"))
-        self._step_b = StepSizeRow("B", default=5, values=_Z_STEP_VALUES,
+        self._step_b = StepSizeRow("B", default=3, values=_Z_STEP_VALUES,
                                    cmin=0.01, cmax=100.0)
         sl.addWidget(self._step_b)
 
@@ -1263,6 +1266,20 @@ class ControlsPage(QWidget):
         # both tap steps and continuous holds. Flip _Y to +1 to restore
         # machine-direction Y jogging.
         _Y = -1
+
+        # Z, A and B are inverted the same way and for the same reason (user
+        # request): the arrow that reads as "up"/"right" sends the NEGATIVE
+        # machine direction. Flip any of these to +1 to restore machine-
+        # direction jogging for that axis.
+        #
+        # This is a button-to-sign mapping only. It does not change the axis
+        # direction the machine runs in -- that is grbl's `$3` invert mask on
+        # CPU-A -- so a program's own moves are unaffected, and the position
+        # read-out still counts in machine direction. If an axis runs the wrong
+        # way during a JOB, this is not the knob that fixes it.
+        _Z = -1
+        _A = -1
+        _B = -1
         xy_feed = self._speed_xy.feed_mmmin
         z_feed = self._speed_z.feed_mmmin
         jp = self._jog_pad
@@ -1285,18 +1302,18 @@ class ControlsPage(QWidget):
                      lambda: _jog_diag(+1, -_Y)),
             _HoldJog(jp._btn_sw, conn, {"x": -1, "y": -_Y}, xy_feed,
                      lambda: _jog_diag(-1, -_Y)),
-            _HoldJog(zp._btn_up,   conn, {"z": +1}, z_feed, lambda: _jog_z(+1)),
-            _HoldJog(zp._btn_down, conn, {"z": -1}, z_feed, lambda: _jog_z(-1)),
+            _HoldJog(zp._btn_up,   conn, {"z": +_Z}, z_feed, lambda: _jog_z(+_Z)),
+            _HoldJog(zp._btn_down, conn, {"z": -_Z}, z_feed, lambda: _jog_z(-_Z)),
             # A and B are both tap-only: the firmware has no continuous jog for
             # either, so a hold must not start one. Hence hold_enabled_fn=False
             # and the empty sign dict -- conn.jog() is never reached for these.
-            _HoldJog(ap._btn_up,   conn, {}, z_feed, lambda: _jog_a(+1),
+            _HoldJog(ap._btn_up,   conn, {}, z_feed, lambda: _jog_a(+_A),
                      hold_enabled_fn=lambda: False),
-            _HoldJog(ap._btn_down, conn, {}, z_feed, lambda: _jog_a(-1),
+            _HoldJog(ap._btn_down, conn, {}, z_feed, lambda: _jog_a(-_A),
                      hold_enabled_fn=lambda: False),
-            _HoldJog(bp._btn_right, conn, {}, z_feed, lambda: _jog_b(+1),
+            _HoldJog(bp._btn_right, conn, {}, z_feed, lambda: _jog_b(+_B),
                      hold_enabled_fn=lambda: False),
-            _HoldJog(bp._btn_left,  conn, {}, z_feed, lambda: _jog_b(-1),
+            _HoldJog(bp._btn_left,  conn, {}, z_feed, lambda: _jog_b(-_B),
                      hold_enabled_fn=lambda: False),
         ]
 
