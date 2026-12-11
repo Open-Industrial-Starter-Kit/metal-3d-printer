@@ -344,18 +344,14 @@ MACHINE_DEFAULTS = {
     # its limit before anything was scanned.
     'parking_x': 5,
     'parking_y': -5,
-    # [2026-12-11] 1 mm, not the 0.3 mm measured for printing: raised so the
-    # A move is visible by eye during the dry run. Put it back before a
-    # real print -- 1 mm of reservoir lift is far more powder than a
-    # layer needs.
-    'powder_feed': -1.0,
+    'powder_feed': -0.3,
     'powder_feed_rate': 50,
     # 6000 mm/min = 100 mm/s. OLOS ships 3000, and CPU-A shipped $114=500
     # mm/min for B, so the blade actually swept at 8.3 mm/s -- 42 s for each
     # 350.5 mm stroke, 86 s a layer, 6.3 hours over a 263-layer cube. grbl
     # takes the LOWER of the commanded feed and the axis max rate, so this
     # value and $114 have to be raised together; either alone does nothing.
-    'recoater_feed': 1500,
+    'recoater_feed': 3000,
     # The blade sweeps out to recoater_out and returns to recoater_home, both
     # in machine coordinates, once per layer. Re-measured with the park above.
     'recoater_home': -5,
