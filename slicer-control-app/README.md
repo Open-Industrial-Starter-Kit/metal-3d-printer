@@ -149,8 +149,29 @@ preview and job summary (`ui/pages/live_preview.py`, `ui/job_summary.py`): it re
 header and wraps a toolpath onto a bar. That is dormant file-format handling, not control,
 and unpicking it would mean refactoring a working 3-D renderer for no gain.
 
-**Fiber laser power** is a sequence, not a switch. The **Fiber laser** button in Controls
-asks CPU-C to close the RFL-C200A's relays in the order it requires -- interlock, then main
+**The three laser and optics buttons all say "on/off"** — **Galvo power on/off**, **Fiber
+laser power on/off**, **Diode laser on/off**. They sit in the move row under the jog pad and
+they are switches, not labels: each one is checkable and the tick is the commanded state.
+The captions were "Galvo power" and "Fiber laser", which read as names for the hardware
+rather than controls for it.
+
+**Diode laser on/off** sends bare `M3` and `M5` to CPU-A, as two raw G-code lines through
+CPU-B's passthrough. The 24 V diode hangs off grblHAL's spindle output — X and Y carry it —
+so it is the one laser here driven with plain G-code instead of through CPU-C.
+
+There is no `S` word, by request, and that may be why no beam appears. CPU-A runs `$32=1`
+(laser mode), where grblHAL gates the PWM on the modal motion mode: an `M3` issued outside a
+G1/G2/G3 mode has its power forced to zero (`laser_disable` in grbl's `gcode.c`). CPU-B
+independently turns an `M3` that has never seen an `S` into `M3 S0`. So if the diode stays
+dark, the command is arriving and the power word is what is missing — either add an `S`
+(`$30=100`, so `S` is percent) or set `$32=0`.
+
+Nothing reports this state back, unlike the galvo and fiber buttons, so the tick is the only
+record of it. It is cleared when the link drops, because grblHAL returns from a reset or a
+reconnect with the spindle off and a ticked button would then be wrong.
+
+**Fiber laser power** is a sequence, not a switch. The **Fiber laser power on/off** button
+in Controls asks CPU-C to close the RFL-C200A's relays in the order it requires -- interlock, then main
 power, then remote on -- and to open them in reverse coming down. The relays are
 electromechanical (SRD/HK4100 class), so each step is an audible click, and with the default
 settle times the three are spread over about six seconds. The right panel names the step in

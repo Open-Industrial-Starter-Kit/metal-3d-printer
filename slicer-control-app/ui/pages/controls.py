@@ -1075,8 +1075,10 @@ class ControlsPage(QWidget):
             h.addStretch()
             return h
 
-        def _btn(key: str, icon_name, text: str, checkable: bool = False) -> IconButton:
-            b = IconButton(icon_name, text, checkable=checkable)
+        def _btn(key: str, icon_name, text: str, checkable: bool = False,
+                 w: int = 106, min_w: int = 72) -> IconButton:
+            b = IconButton(icon_name, text, checkable=checkable,
+                           w=w, min_w=min_w)
             self._bottom_btns[key] = b
             return b
 
@@ -1092,7 +1094,8 @@ class ControlsPage(QWidget):
         # Galvo power (CPU-C's K6/K7 relays, +/-15 V to the scan head). It is a
         # toggle rather than a momentary action: the head stays powered across
         # a whole build, and the state is shown in the right panel.
-        move_grid.addWidget(_btn("galvo", None, "Galvo power", checkable=True), 1, 1)
+        move_grid.addWidget(_btn("galvo", None, "Galvo power on/off",
+                                 checkable=True, w=132, min_w=96), 1, 1)
         # Fiber-laser power. Runs CPU-C's power-up/down SEQUENCE rather than a
         # relay: the RFL-C200A wants interlock, then main power, then remote
         # on, with settling between, and the reverse coming down. CPU-C owns
@@ -1102,7 +1105,26 @@ class ControlsPage(QWidget):
         # This energises the laser's supply. It cannot make it emit: every step
         # of the sequence forces the PWM setpoint to zero and the MOD+ gate
         # low, and Laser_EN on the DB25 is not driven at all.
-        move_grid.addWidget(_btn("fiber", None, "Fiber laser", checkable=True), 1, 2)
+        move_grid.addWidget(_btn("fiber", None, "Fiber laser power on/off",
+                                 checkable=True, w=150, min_w=110), 1, 2)
+        # The 24 V diode laser, which hangs off CPU-A's spindle output -- X and
+        # Y carry it, and grblHAL modulates it, so it is the one laser on this
+        # machine that is driven with plain G-code rather than through CPU-C.
+        #
+        # Bare M3 and M5, by request, with no S word. Worth knowing why that
+        # may not emit: CPU-A runs $32=1, and in laser mode grblHAL gates the
+        # PWM on the modal motion mode -- an M3 outside a G1/G2/G3 mode has its
+        # S forced to zero (grbl gcode.c, laser_disable) -- while CPU-B turns an
+        # M3 that has never seen an S into M3 S0 regardless. So if the beam does
+        # not come on, the button is reaching CPU-A and the power word is the
+        # thing that is missing, not the command.
+        #
+        # Nothing reports this state back, unlike the galvo and fiber buttons,
+        # so the button's own tick is the only record of it. _sync_gates clears
+        # it when the link goes, because a reset or a reconnect leaves grblHAL
+        # with the spindle off and a ticked button would then be a lie.
+        move_grid.addWidget(_btn("diode", None, "Diode laser on/off",
+                                 checkable=True, w=132, min_w=96), 1, 3)
         move_grid.setColumnStretch(7, 1)
 
         jog_lay.addLayout(move_grid)
@@ -1331,6 +1353,7 @@ class ControlsPage(QWidget):
         b["galvo"].clicked.connect(self._on_galvo)
         conn.galvo_power_changed.connect(self._on_galvo_power)
         b["fiber"].clicked.connect(self._on_fiber)
+        b["diode"].clicked.connect(self._on_diode)
         conn.laser_power_changed.connect(self._on_laser_power)
         conn.laser_red_light_changed.connect(self._on_red_light_state)
         conn.request_galvo_status(silent=True)
@@ -1419,6 +1442,19 @@ class ControlsPage(QWidget):
         self._fiber_pending = False
         self._sync_fiber_btn()
         self._sync_gates()
+
+    def _on_diode(self) -> None:
+        """Switch the 24 V diode laser with a bare M3 / M5 to CPU-A.
+
+        The button is checkable, so by the time ``clicked`` arrives the tick
+        already shows the state being asked for -- and since no firmware reply
+        carries this back, that tick is the state. send_raw goes out through
+        send_priority, so an M5 jumps whatever is queued ahead of it.
+        """
+        conn = self._conn
+        if conn is None:
+            return
+        conn.send_raw("M3" if self._bottom_btns["diode"].isChecked() else "M5")
 
     def _build_laser_row(self, sl: QVBoxLayout) -> None:
         """Fiber-laser emission test: power slider, red-beam toggle, hold-to-fire.
@@ -1703,6 +1739,17 @@ class ControlsPage(QWidget):
             bool(self._conn) and connected
             and not self._conn.laser_sequence
             and not getattr(self, "_fiber_pending", False))
+        # The diode needs only the link: it is one G-code line to CPU-A. A
+        # running job commands the diode from the file, and leaving the button
+        # live there is deliberate -- an M5 is the fastest way to stop the beam
+        # without stopping the machine.
+        b["diode"].setEnabled(connected)
+        if not connected and b["diode"].isChecked():
+            # grblHAL comes back from a reset or a reconnect with the spindle
+            # off, so the tick has to go with the link rather than outlive it.
+            b["diode"].blockSignals(True)
+            b["diode"].setChecked(False)
+            b["diode"].blockSignals(False)
 
         # Toolbar actions.
         a = self._action_btns
