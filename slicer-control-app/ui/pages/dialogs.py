@@ -23,7 +23,7 @@ from ui.widgets import lbl, btn, rounded_dialog_card
 from ui.scale import fs, px, bind, autoscale
 from ui import icons
 from ui.tooltips import TRANSPARENT
-from connection import GALVO_FIELD_MM
+from connection import GALVO_FIELD_MM, GALVO_LIMIT_MM
 
 
 #: Left/right padding inside a FlowDialog's white card. Shared so a phase row
@@ -791,7 +791,10 @@ class TypeCoordinatesDialog(QDialog):
 
         # Only shown on the galvo tab: parking the mirrors stops the sweep,
         # and a user who does not know that would think the job broke.
-        self._note = lbl("Parks the mirrors and turns galvo streaming off.",
+        self._note = lbl("Parks the mirrors and turns galvo streaming off. "
+                         "GX and GY accept %g to %g mm -- the window of the "
+                         "scan field that brackets the bed."
+                         % GALVO_LIMIT_MM,
                          sz=11, color=TXT2)
         self._note.setWordWrap(True)
         self._v.addWidget(self._note)
@@ -918,12 +921,18 @@ class TypeCoordinatesDialog(QDialog):
         CPU-C requires BOTH axes and refuses anything outside the field rather
         than clamping it, so the check happens here as well: a Park button that
         sends a doomed command and reports nothing is worse than one that will
-        not light up."""
+        not light up.
+
+        The range checked is GALVO_LIMIT_MM, not the full GALVO_FIELD_MM. CPU-C
+        would accept the wider one; the app declines to ask for it, because the
+        bed only occupies the middle of the field. See GALVO_LIMIT_MM in
+        connection.py for where 90..170 comes from."""
+        lo, hi = GALVO_LIMIT_MM
         gx = self._parse(self._inputs["GX"])
         gy = self._parse(self._inputs["GY"])
         if gx is None or gy is None:
             return None
-        if not (0.0 <= gx <= GALVO_FIELD_MM and 0.0 <= gy <= GALVO_FIELD_MM):
+        if not (lo <= gx <= hi and lo <= gy <= hi):
             return None
         return gx, gy
 
@@ -987,7 +996,14 @@ class TypeCoordinatesDialog(QDialog):
 
     def _apply_scale(self, *_):
         rows = len(self._visible_axes())
-        extra = px(26) if self._tab == "galvo" else 0
+        # The galvo tab alone carries the note, and the note wraps: its height
+        # depends on how much it says, so it is measured rather than guessed.
+        # It was a flat px(26) while the text was one line; it now names the
+        # GX/GY range too, and a hard-coded allowance clipped the last line.
+        extra = 0
+        if self._tab == "galvo":
+            inner = px(360) - 2 * px(24)          # card width less its margins
+            extra = self._note.heightForWidth(inner) + px(12)
         self.setFixedSize(px(360), px(196 + rows * 52) + extra)
         self._card.setStyleSheet(
             f"#dialogCard {{ background: {WHITE}; border-radius: {px(14)}px; }}")

@@ -534,6 +534,30 @@ WORK_AREA_MM = (150.0, 150.0)
 #: a setGalvoPosition outside this rather than clamping it.
 GALVO_FIELD_MM = 250.0
 
+#: Galvo travel this app will COMMAND, mm: (min, max), the same on both axes.
+#:
+#: Deliberately far narrower than GALVO_FIELD_MM, and the two mean different
+#: things. 250 mm is the field the mirrors CAN reach -- it is also the constant
+#: CPU-C scales mm onto the 16-bit XY2-100 word with, so it cannot be reduced
+#: without rescaling every coordinate. This pair is the part of that field the
+#: app is willing to point at.
+#:
+#: Why these numbers: the bed lies INSIDE this window. 90..170 brackets it
+#: with slack to spare, so every point on the bed is reachable and the margin
+#: is travel that is off the powder but still well inside the field. It also
+#: keeps a typed coordinate away from the edge of the field, where a square
+#: 250 mm corner asks the mirrors for more deflection than a circular lens
+#: field can pass.
+#:
+#: UNRECONCILED: slicer/retarget.py maps a 96 mm bed onto field 77..173, a
+#: WIDER span than this one. Both claim to describe the same bed, so one of
+#: them is wrong -- most likely the slicer's assumed bed size or its centring
+#: offset, neither of which has been checked against the fitted bed.
+#:
+#: This is a GUI guard only. CPU-C still accepts anything in 0..250, so it
+#: constrains what the operator can type, NOT what a sliced job can scan.
+GALVO_LIMIT_MM = (90.0, 170.0)
+
 # Procedure-completion message types (msg["type"]) forwarded as signals
 _COMPLETION_TYPES = frozenset({
     "homingCompleted", "resumeCompleted",
