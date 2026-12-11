@@ -187,14 +187,20 @@ it is a horizontal row under the XY pad and has a step row of its own. Both are 
 the firmware has no continuous jog for either, so holding does not start one. They send
 `moveA` and `moveB` — `moveB` works but is undocumented in CPU-B's README.
 
-**Z, A and B jog inverted, and start at 1 mm.** The arrow that reads as "up" (or "right"
-for B) sends the *negative* machine direction on all three, matching the Y pad, which was
-already inverted. Their step size preselects **1 mm** rather than the 10 mm X and Y use:
-these three carry the bed, the reservoir piston and the recoater, where a mistaken tap at
-10 mm is a layer height out rather than a nudge.
+**X, Z, A and B jog inverted; Y does not. Z, A and B start at 1 mm.** The arrow that reads
+as "up" (or "right" for B) sends the *negative* machine direction on X, Z, A and B. Y is the
+one left at `+1`, and that is a correction rather than an exception: it was inverted here
+while CPU-A ran `$3=2`, which inverted Y at the driver, and the settings write of 2026-12-11
+set `$3=0`. Losing the driver's inversion reversed the pad, so the sign here went back with
+it. The diagonals read the same two signs as the cardinals beside them, so a 45° arrow
+cannot disagree with the arrow next to it.
 
-This is a button-to-sign mapping only — `_Y`, `_Z`, `_A` and `_B` in `controls.py`, each
-flippable to `+1` on its own. It is **not** an axis direction change: a program's own moves
+Z, A and B also preselect **1 mm** of step where X and Y use 10 mm: these three carry the
+bed, the reservoir piston and the recoater, and a mistaken tap at 10 mm there is a layer
+height out rather than a nudge.
+
+This is a button-to-sign mapping only — `_X`, `_Y`, `_Z`, `_A` and `_B` in `controls.py`,
+each flippable on its own. It is **not** an axis direction change: a program's own moves
 are unaffected and the position read-out still counts in machine direction. An axis running
 the wrong way during a *job* is grbl's `$3` invert mask on CPU-A, not this.
 

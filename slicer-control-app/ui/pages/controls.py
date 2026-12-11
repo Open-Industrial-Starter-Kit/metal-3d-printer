@@ -1261,22 +1261,25 @@ class ControlsPage(QWidget):
 
         # Each pad button dispatches tap vs. hold: taps keep the discrete step
         # moves above, holds stream conn.jog() keep-alives until release.
-        # The Y direction is intentionally inverted on the jog pad (user
-        # request): the "up" buttons jog −Y and the "down" buttons +Y, for
-        # both tap steps and continuous holds. Flip _Y to +1 to restore
-        # machine-direction Y jogging.
-        _Y = -1
-
-        # Z, A and B are inverted the same way and for the same reason (user
-        # request): the arrow that reads as "up"/"right" sends the NEGATIVE
-        # machine direction. Flip any of these to +1 to restore machine-
-        # direction jogging for that axis.
+        #
+        # One sign per axis, and every jog reads it: tap steps, held
+        # keep-alives and the diagonals alike. -1 means the arrow that reads as
+        # "up" (or "right" for B) sends the NEGATIVE machine direction, which
+        # is what the operator asked for on each axis as they drove it.
+        #
+        # Y is the one at +1, and that is a correction rather than an
+        # exception. It was inverted here while CPU-A ran `$3=2`, which
+        # inverted Y at the driver; the settings write of 2026-12-11 set
+        # `$3=0`. The driver's inversion going away reversed the pad, so this
+        # sign had to go back with it.
         #
         # This is a button-to-sign mapping only. It does not change the axis
         # direction the machine runs in -- that is grbl's `$3` invert mask on
         # CPU-A -- so a program's own moves are unaffected, and the position
         # read-out still counts in machine direction. If an axis runs the wrong
         # way during a JOB, this is not the knob that fixes it.
+        _X = -1
+        _Y = +1
         _Z = -1
         _A = -1
         _B = -1
@@ -1290,18 +1293,21 @@ class ControlsPage(QWidget):
         self._hold_jogs = [
             _HoldJog(jp._btn_n, conn, {"y": +_Y}, xy_feed, lambda: _jog_y(+_Y)),
             _HoldJog(jp._btn_s, conn, {"y": -_Y}, xy_feed, lambda: _jog_y(-_Y)),
-            _HoldJog(jp._btn_e,  conn, {"x": +1}, xy_feed, lambda: _jog_x(+1)),
-            _HoldJog(jp._btn_w,  conn, {"x": -1}, xy_feed, lambda: _jog_x(-1)),
-            # Diagonal Y matches the cardinal N/S: upper 45° arrows send the same
-            # Y as the up (N) arrow, lower ones the same as the down (S) arrow.
-            _HoldJog(jp._btn_ne, conn, {"x": +1, "y": +_Y}, xy_feed,
-                     lambda: _jog_diag(+1, +_Y)),
-            _HoldJog(jp._btn_nw, conn, {"x": -1, "y": +_Y}, xy_feed,
-                     lambda: _jog_diag(-1, +_Y)),
-            _HoldJog(jp._btn_se, conn, {"x": +1, "y": -_Y}, xy_feed,
-                     lambda: _jog_diag(+1, -_Y)),
-            _HoldJog(jp._btn_sw, conn, {"x": -1, "y": -_Y}, xy_feed,
-                     lambda: _jog_diag(-1, -_Y)),
+            _HoldJog(jp._btn_e,  conn, {"x": +_X}, xy_feed, lambda: _jog_x(+_X)),
+            _HoldJog(jp._btn_w,  conn, {"x": -_X}, xy_feed, lambda: _jog_x(-_X)),
+            # Each diagonal sends exactly what its two cardinals send: the
+            # upper 45° arrows carry the up (N) arrow's Y, the lower ones the
+            # down (S) arrow's, and left/right carry the W/E arrow's X. Spelling
+            # the signs out instead would let a diagonal disagree with the
+            # cardinal beside it the next time one axis is flipped.
+            _HoldJog(jp._btn_ne, conn, {"x": +_X, "y": +_Y}, xy_feed,
+                     lambda: _jog_diag(+_X, +_Y)),
+            _HoldJog(jp._btn_nw, conn, {"x": -_X, "y": +_Y}, xy_feed,
+                     lambda: _jog_diag(-_X, +_Y)),
+            _HoldJog(jp._btn_se, conn, {"x": +_X, "y": -_Y}, xy_feed,
+                     lambda: _jog_diag(+_X, -_Y)),
+            _HoldJog(jp._btn_sw, conn, {"x": -_X, "y": -_Y}, xy_feed,
+                     lambda: _jog_diag(-_X, -_Y)),
             _HoldJog(zp._btn_up,   conn, {"z": +_Z}, z_feed, lambda: _jog_z(+_Z)),
             _HoldJog(zp._btn_down, conn, {"z": -_Z}, z_feed, lambda: _jog_z(-_Z)),
             # A and B are both tap-only: the firmware has no continuous jog for
