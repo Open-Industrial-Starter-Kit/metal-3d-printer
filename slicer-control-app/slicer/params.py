@@ -336,9 +336,19 @@ MACHINE_DEFAULTS = {
     'bed_width': 96,
     'no_routine_first_layers': 0,
     'parking_feed': 5000,
-    'parking_x': -395.5,
-    'parking_y': -4.5,
-    'powder_feed': -0.3,
+    # [2026-12-11] Machine coordinates, re-measured on the Control Board V2.
+    # The inherited values (parking_x -395.5, parking_y -4.5, recoater_out
+    # -405, recoater_home -4.5) came from the previous controller and are not
+    # reachable on this one: the first line of a galvo job is
+    # `G53 X<parking_x> Y<parking_y>`, and at -395.5 that drove X straight into
+    # its limit before anything was scanned.
+    'parking_x': 5,
+    'parking_y': -5,
+    # [2026-12-11] 1 mm, not the 0.3 mm measured for printing: raised so the
+    # A move is visible by eye during the dry run. Put it back before a
+    # real print -- 1 mm of reservoir lift is far more powder than a
+    # layer needs.
+    'powder_feed': -1.0,
     'powder_feed_rate': 50,
     # 6000 mm/min = 100 mm/s. OLOS ships 3000, and CPU-A shipped $114=500
     # mm/min for B, so the blade actually swept at 8.3 mm/s -- 42 s for each
@@ -346,8 +356,10 @@ MACHINE_DEFAULTS = {
     # takes the LOWER of the commanded feed and the axis max rate, so this
     # value and $114 have to be raised together; either alone does nothing.
     'recoater_feed': 1500,
-    'recoater_home': -4.5,
-    'recoater_out': -405,
+    # The blade sweeps out to recoater_out and returns to recoater_home, both
+    # in machine coordinates, once per layer. Re-measured with the park above.
+    'recoater_home': -5,
+    'recoater_out': -395,
     'recoater_return_bed_drop_distance': 0.2,
     'recoater_return_bed_drop_enabled': False,
     'recoater_return_bed_feed_rate': 50,

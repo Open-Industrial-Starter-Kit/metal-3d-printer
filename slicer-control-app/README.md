@@ -233,6 +233,19 @@ no heading of its own — the `G` prefix already says what they are. They are mm
 field, come from CPU-C rather than grbl, and have no work zero and no zero button, which is
 why they are not simply two more axis rows.
 
+**Typing a galvo coordinate is limited to 90–170 mm on both GX and GY**, in *Type
+coordinates → Galvo*. Outside that the **Park** button stays grey and nothing is sent; the
+note under the fields states the range, so a dead button is never a mystery. The scan field
+is 250 mm square and CPU-C would accept any point in it, but the bed sits inside this
+narrower window: it keeps a typed coordinate over the part of the field that is actually
+useful, and away from the field edge, where a square corner asks the mirrors for more
+deflection than a circular lens field can pass. The limit is `GALVO_LIMIT_MM` in
+`connection.py`.
+
+This guard covers **typing only**. A sliced job is not checked against it — those
+coordinates come from the slicer's own bed mapping — and CPU-C itself still refuses only
+what falls outside the full 0–250 mm field.
+
 **Chamber oxygen** follows them, as **O₂ … %**. It is CPU-B's own sensor (a DFRobot SEN0465
 on its I2C1 header), polled every 5 s over the JSON API — an electrochemical cell responds
 in tens of seconds, so there is nothing to gain from asking faster. It reads `--.--` until a
@@ -289,6 +302,21 @@ Every one of those is an ordinary control you can change, and **Reset** returns
 each panel to its own route's values, not the other's. They are a starting
 point taken from the published 316L window for a ~200 W fiber source; nothing
 in them is calibrated on this machine.
+
+**Every layer gets the powder routine, the first one included.** The routine is
+reservoir lift, bed step, recoater sweep out and back, and it now runs before
+layer 0 as well as between layers, so a job never scans before powder has been
+spread. Upstream OLOS skipped it before the first layer, which assumed the
+operator had laid that layer by hand. Set **No-Routine First Layers** to N to
+skip it for the first N layers deliberately -- the knob for re-exposing a first
+layer for adhesion -- and leave it at 0 to routine every layer.
+
+**The machine coordinates in Machine Routine are this controller's**, re-measured
+on Control Board V2 on 2026-12-11: parking X/Y, recoater throw and recoater home.
+The values inherited from the previous controller put the park at X-395.5, which
+is outside this machine's travel, so the first line of a galvo job drove X into
+its limit before anything was scanned. Bed offset X/Y are *not* yet re-measured
+and are still the inherited pair.
 
 **The laser is armed by hand.** A sliced program carries the geometry, the
 exposure and the recoat, and no arming step for either laser. A job traces its

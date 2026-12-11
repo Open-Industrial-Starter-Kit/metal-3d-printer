@@ -738,7 +738,16 @@ def generate_gcode_for_layer(image_to_gcode_helper, img_infill, svg_contour,
 
     # --- Decide whether to inject routine before this layer ---
     routine_block = ""
-    if slicing_data is not None and layer_index > 0:
+    # [2026-12-11] `>= 0`, not `> 0`. Upstream skipped the routine before layer
+    # 0, so a job's first scan ran over whatever powder happened to be on the
+    # bed -- on this machine that means scanning bare plate unless the operator
+    # spread a layer by hand first. Every layer, the first included, now gets
+    # powder fed and swept before it is scanned.
+    #
+    # `no_routine_first_layers` still means what it says: set it to N and the
+    # first N layers skip the routine, which is the knob for deliberately
+    # re-exposing a first layer. At its default of 0 nothing is skipped.
+    if slicing_data is not None and layer_index >= 0:
         no_routine_first = int(slicing_data.get('no_routine_first_layers', 0) or 0)
         if layer_index >= no_routine_first:
             routine_z = (
