@@ -147,12 +147,14 @@ CPU-C's command set, so the two can be extended independently.
 | --- | --- |
 | `{"type":"serialPing"}` | `"result":"success"` |
 | `{"type":"get","getType":"getFirmwareVersion"}` | `"firmwareVersion":"0.1.0-bringup"` |
-| `{"type":"get","getType":"getStatus"}` | `firmwareVersion`, `galvoStreaming`, `galvoPower`, `laserInterlock`, `laserMainPower`, `laserRemoteOn`, `laserSequence`, `laserPowered`, `laserRedLight`, `laserEmitting`, `laserPower`, `laserGate`, `galvoX`, `galvoY`, `shape`, `numPoints`, `uptimeMs` |
+| `{"type":"get","getType":"getStatus"}` | `firmwareVersion`, `galvoStreaming`, `galvoPower`, `laserInterlock`, `laserMainPower`, `laserRemoteOn`, `laserSequence`, `laserPowered`, `laserRedLight`, `laserArmed`, `laserEmitting`, `laserPower`, `laserGate`, `galvoX`, `galvoY`, `shape`, `numPoints`, `uptimeMs` |
 
 `getStatus` is the longest reply this API builds: 319 characters of body at idle, which
 overflowed a `char body[320]` and silently truncated the last field — `uptimeMs` read `2`
 for a board that had been up for hours, which is a convincing way to misread a reboot that
-never happened. The buffer is 384 now. Any field added here must be checked against it;
+never happened. The buffer is **512** now — 319 characters at idle before
+`laserPower`/`laserGate`, 358 with them, 377 once `laserArmed` joined. Any field added here
+must be checked against it;
 `snprintf` truncates without a word, and `api_send` adds the closing brace itself, so a cut
 reply still *looks* like well-formed JSON.
 | `{"type":"get","getType":"getDebuggingSettings"}` | `debuggingBase`, `enableJsonResponse` |
@@ -255,9 +257,10 @@ current state of all of them.
 **Every relay is open at boot** and only closes when something asks, so powering the board
 energises nothing.
 
-The Raycus control lines CPU-C never asserts — `Laser_EN` (GP23, DB25 18) and
-`LaserErrRST` (GP27, DB25 21, which now also carries the red beam) — are **driven LOW at
-boot** rather than left unconfigured. Unconfigured means input with the pad pull-down, which
+The Raycus control lines are **driven LOW at boot** rather than left unconfigured —
+`Laser_EN` (GP23, DB25 18) and `LaserErrRST` (GP27, DB25 21, which now also carries the red
+beam). `Laser_EN` is raised afterwards only by [`setLaserArmed`](#setlaserarmed--the-emission-arm)
+or a test burst; `LaserErrRST` is still never asserted as a reset. Unconfigured means input with the pad pull-down, which
 is roughly the same 0 V but is not *held*: leakage or a 24 V switching edge could lift it
 past the driver's threshold.
 
@@ -310,8 +313,10 @@ ignored.
 
 **It cannot make the laser emit.** Every step forces the beam outputs safe first: the PWM
 power setpoint to zero and the `MOD+` gate low. Powering the laser up is not arming it, and
-this command deliberately cannot do the second. `Laser_EN` (DB25 pin 18) is held LOW from
-boot and no code path anywhere in this firmware ever raises it.
+this command deliberately cannot do the second: `Laser_EN` (DB25 pin 18) belongs to
+[`setLaserArmed`](#setlaserarmed--the-emission-arm) alone. It is also refused with `busy`
+while the laser is armed, in either direction — disarm first, so the arm is withdrawn
+deliberately rather than as a side effect of a relay opening.
 
 ### `setLaserRedLight` — the guide beam
 
@@ -383,6 +388,14 @@ the power setpoint on DB25 12 means anything at all (if it is false the laser ru
 own internal setting, which may be full 200 W), and **`externalEnableMode`** says whether
 `Laser_EN` on DB25 18 is honoured — which the emission test could not distinguish, because
 a self-enabling laser fires either way.
+
+**[2026-12-14] The enable half is now answered, and not over RS-232.** The laser's **fans
+spin up on `setLaserArmed:true` and stop on `setLaserArmed:false`**, repeatably. A laser
+that ignored DB25 18 could not do that, so this unit reads the external enable and changes
+state on it: GPIO level, TM74HC245 buffer, DB25 pin and polarity are proven end to end by a
+cue you can hear from across the room. It is also a free second indicator of arm state,
+independent of anything the app believes. **This says nothing about AD mode** — the power
+setpoint is a separate question and still open below.
 
 | Allowed | | Refused, by name and reason | |
 | --- | --- | --- | --- |
@@ -491,6 +504,100 @@ established the crossing: **driving GP38 blinks D63, driving GP39 blinks D64.**
 > glow to interpret. Steady-on means the net is held low; what proves a connection is a
 > **change**, not brightness.
 
+### `setLaserArmed` — the emission arm
+
+```json
+{"type":"command","commandType":"setLaserArmed","value":true}
+```
+
+`Laser_EN` on DB25 18 (guide §4.7.3 step 5), latched. **This is what lets a job fire at
+all**, and it is the one latched thing here that touches emission.
+
+Three signals have to agree before any 1080 nm light leaves the head: this arm, the `MOD+`
+gate, and a non-zero setpoint on `Laser_PWM`. A running job drives the last two itself,
+thousands of times a second, for as long as the build takes — so the arm cannot be a
+dead-man, because no dead-man holds for four hours. It is held by the operator instead: set
+before the job, cleared after.
+
+**Arming emits nothing.** It opens no gate and moves no setpoint. It makes the laser
+willing; the file still decides where the light goes.
+
+- Refused `laserNotPowered` unless all three relays are closed.
+- Refused `busy` while the power sequencer is stepping, and while a scan is running —
+  arming mid-scan would put the first light out at whatever arbitrary point in the hatch
+  the packet landed on, over tracks that were never fused. Arm first, then start.
+- **Disarming is never refused.** `{"value":false}` always succeeds, whatever else is
+  happening. It is the operator saying stop, and a stop that can be refused is not a stop.
+  The gate is shut before `Laser_EN` is withdrawn, and the shut is unconditional: the
+  interpreter re-opens the gate on the very next frame, so the arm has to win that race.
+- Disarming does **not** stop the job. The scan runs on dark; stopping it is `abortLayer`,
+  deliberately separate.
+- CPU-C clears the arm by itself on three paths: the supply going down (which also emits
+  `{"event":"laserDisarmed","reason":"supplyLost"}`), `scanError`, and `abortLayer`.
+- **It does NOT disarm on `programComplete`, and must not.** [2026-12-14] It did for about
+  an hour, and it broke every build after the first layer. `programComplete` does not mean
+  the program is complete on this machine: CPU-B streams **one layer's galvo block at a
+  time and keeps the `M600` for itself**, so every layer ends by running out of buffer and
+  is reported as `programComplete` with **`layer: 0`** — the interpreter's layer counter
+  only advances when it parses an `M600`, and it never sees one. Observed over three
+  consecutive layers. CPU-C therefore has no end-of-build signal at all and cannot tell the
+  last layer from the first; only CPU-B and the operator know. The arm outlives the program
+  by necessity, and the app disarms at the end of a build as a courtesy.
+- Reported as `laserArmed` in `getStatus`. Read it rather than remembering what was sent.
+
+**Why this exists.** [2026-12-14] Before it, `Laser_EN` was asserted in exactly one place in
+this firmware — inside `laserTest`, for the length of a burst, withdrawn on release. So the
+*only* way the laser was ever armed was somebody holding the test button. A job therefore ran
+with the enable low from end to end: mirrors scanning, gate toggling, setpoint tracking `S`,
+and nothing coming out. A hand-held shot fired; a 131-layer cube produced no part at all. The
+symptom reads as a dead laser or a bad file, and neither is where the fault was.
+
+Arming stays a deliberate human act. No sliced program contains an arming step and none will
+be given one — a file gates a laser somebody has already armed, and cannot arm one.
+
+### `setLaserSetpoint` — park volts on the analog pin, for measuring
+
+```json
+{"type":"command","commandType":"setLaserSetpoint","value":80}
+```
+
+Parks the 0–10 V analog level on `Laser_PWM` (GP21 → DB25 12) **with the gate shut and the
+arm untouched**, and holds it until something else writes the outputs. `value` is 0–100 and
+maps 1:1 to volts: `80` → **8.0 V**. Read it back as `laserPower` in `getStatus` and compare
+that against a meter on **pin 12 referenced to pin 14 (AGND)** — not pin 20.
+
+A measuring instrument, not a beam control. It exists because the only other way to see a
+commanded setpoint on the hardware is to run a job, and a job switches `S` between 0 and the
+mark value thousands of times a second: a DMM then reads a time-weighted average, which says
+nothing about whether the span is right. This parks one number long enough to read it.
+
+**It cannot emit**, and not only because of the refusals below. Every path that opens the
+gate writes the power in the *same* `laser_apply()` call — the interpreter per point,
+`laserTest` per burst — so a parked setpoint is always overwritten before any gate it could
+have influenced is opened. The refusals exist so a measurement cannot silently lose a race,
+not as the thing standing between you and a beam. That is the shut gate.
+
+- **Full 0–100, the sub-`S10` range included.** `laserTest` refuses below 10 because 20 W is
+  the laser's floor and what it emits underneath is undefined — but nothing is emitting here,
+  and the low end is exactly where a mis-set trim shows itself first. Measuring a range is
+  not commanding it.
+- Refused `busy` while the interpreter runs, while a burst is in progress, or while the power
+  sequencer steps — in each case something else owns the outputs.
+- Refused `laserArmed` while armed. Not because it could fire, but because an armed machine
+  is one somebody intends to fire, and a bench instrument has no business being live on it.
+  Disarm, measure, re-arm. Arming also drops any parked setpoint to zero on the way up, so an
+  arm always starts from zero volts.
+
+**What it tests.** CPU-C's PWM on GP21, the LM358 PWM-to-voltage converter on the control
+board *including its trim*, and the wiring to the DB25 — all on a laser that cannot fire.
+Walk it 0 → 10 → 50 → 80 → 100 and the test point should walk 0, 1, 5, 8, 10 V. A span that
+does not match is the board's trim, and it would otherwise corrupt every exposure number on
+the machine while looking exactly like wrong process parameters.
+
+**What it does NOT test:** whether the laser *acts* on pin 12. That is AD mode, a separate
+question — see the `laserSerial` section. A perfect 8 V means nothing if AD mode is off,
+because the laser then takes its power from RS-232/Ethernet instead (guide §4.7.3 step 4).
+
 ### `laserTest` — hold-to-fire emission
 
 ```json
@@ -517,7 +624,10 @@ caps one burst regardless; releasing and pressing again starts a new one.
 - Emits `laserTestTimeout` with `reason` `hostSilent`, `maxBurst` or `supplyLost` when the
   firmware ends a burst itself.
 - Order on the way up is arm (`Laser_EN`), then gate (`MOD+`), then level; coming down it
-  is the exact reverse, so the gate always shuts before the arm is withdrawn.
+  is the exact reverse, so the gate always shuts before the arm is withdrawn. A burst arms
+  itself, so a hand shot needs no separate `setLaserArmed` — and since both feed one wanted
+  level written in one place in `main()`, releasing the test button no longer withdraws an
+  arm the operator set for a job.
 
 **Still unverified on hardware:** whether AD mode is enabled on this unit. Guide §4.7.3
 step 4 says the 0–10 V analog pin sets power *in AD enable mode*, and power comes from
@@ -857,6 +967,12 @@ The interpreter drives two pins per point, which are the same ones the fiber las
 | --- | --- | --- |
 | GP21 | `Laser_PWM` | power — PWM at ~20 kHz into the LM358 PWM-to-0–10 V converter |
 | GP22 | `Laser_MOD+` | gate — the RFL-C200A's TTL modulation input |
+
+**Two of the three.** The third is `Laser_EN` (GP23, DB25 18), and the interpreter does not
+drive it — [`setLaserArmed`](#setlaserarmed--the-emission-arm) does, and only when the
+operator asks. An unarmed machine runs a job perfectly and emits nothing, which is exactly
+what happened to every job on this machine before 2026-12-14. If a program traces correctly
+and produces no part, read `laserArmed` first.
 
 `M3`/`M4` with `S` set the power, `M5` gates off, and `G0` rapids are always gated off
 regardless. `laser_on_delay_frames` holds the gate shut for the first few frames of a mark so

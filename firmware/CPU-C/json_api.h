@@ -83,6 +83,28 @@ typedef struct {
     // the red beam is the level that asserts Laser_EN. Do that first.
     bool     laser_red_light;
 
+    // Emission arm, Laser_EN on DB25 18 (guide 4.7.3 step 5). A LATCH, on purpose,
+    // and the only latched thing here that touches emission.
+    //
+    // Three signals have to agree before any 1080 nm light leaves the head: this
+    // arm, the MOD+ gate, and a non-zero setpoint on Laser_PWM. The arm on its own
+    // emits nothing -- it makes the laser willing, not firing -- and that is what
+    // lets it hold for the hours a build takes without being a 200 W beam left on.
+    // The gate is still opened only by the interpreter, one mark at a time, or by
+    // laserTest's dead-man.
+    //
+    // [2026-12-14] It exists because a job could not fire. laserTest asserted
+    // Laser_EN for the length of a burst and withdrew it on release, so it was the
+    // ONLY thing in this firmware that ever armed the laser. run_gcode_frames drove
+    // the gate and the setpoint perfectly and the fiber stayed dark: a hand-held
+    // test shot worked, a 131-layer cube produced nothing. A build outlives any
+    // dead-man, so a job needs an arm that outlives one too.
+    //
+    // Arming stays a deliberate human act. The operator sets this before a run and
+    // clears it after; no sliced program contains an arming step and none is given
+    // one. A file gates a laser somebody has already armed, and cannot arm one.
+    bool     laser_armed;
+
     // Manual emission test (laserTest). THIS ONE EMITS.
     //
     // Dead-man, not a latch. The host does not say "on" and later "off": it says "still
@@ -113,6 +135,22 @@ typedef struct {
     // what the next mark will fire at.
     float    laser_applied_pct;      // 0..100, the analog setpoint on Laser_PWM
     bool     laser_gate_open;        // Laser_MOD+, the thing that lets light out
+
+    // Bench setpoint (setLaserSetpoint). A measuring instrument, not a beam control.
+    //
+    // Parks the 0-10 V analog level on Laser_PWM (DB25 12) with the gate SHUT and the
+    // arm untouched, and holds it there until something else writes the outputs. It
+    // exists so the PWM -> LM358 -> DB25 chain and its trim can be measured against a
+    // commanded number, which otherwise needs a running job and reads as a hatch
+    // average rather than a level.
+    //
+    // It cannot emit, and not merely because it is refused in the obvious states:
+    // every path that opens the gate writes the power in the SAME laser_apply() call
+    // (the interpreter does it per point, laserTest does it per burst), so a parked
+    // setpoint is overwritten before any gate it could have influenced is opened. The
+    // refusals below are about not having a measurement silently lose a race.
+    bool     laser_setpoint_pending; // set by the API, cleared by main() once applied
+    float    laser_setpoint_pct;     // 0..100, the level to park on Laser_PWM
 
     // Manual galvo positioning. setGalvoPosition parks the mirrors at one point instead of
     // running the sweep: main() packs the XY2-100 frames and pushes one of each, and the PIO

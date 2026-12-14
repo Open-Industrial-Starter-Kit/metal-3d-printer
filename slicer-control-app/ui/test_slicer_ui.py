@@ -727,15 +727,15 @@ _NATIVE_CURSOR_SHAPES = {
 _CANVAS_MODULES = ("mesh_canvas", "live_preview", "ply_viewer", "orbit_camera")
 
 
-@check
-def the_fiber_button_is_dead_for_the_whole_power_sequence():
-    """Not a slicer check, but it belongs with the other wiring checks here:
-    the gate existed and nothing triggered it, so the button stayed live
-    through a six-second sequence and a second press was refused as "busy".
+def _controls_page_and_conn():
+    """A wired ControlsPage and the stub Connection behind it.
 
-    Both halves matter. laser_sequence covers the steps CPU-C reports, and the
-    optimistic flag covers the gap before it reports anything -- a click sends
-    the command and CPU-C has no step to report until its loop picks it up.
+    Shared by the laser checks below because the stub is the awkward part: it has
+    to declare every signal ControlsPage.wire connects to. __getattr__ hands back
+    a plain function for anything missing, and .connect on a function raises an
+    AttributeError that reads like a failure of the thing under test rather than
+    a gap in the stub. The red guide beam was the first to catch that out; the
+    arm was the second, which is why this is a helper now and not a third copy.
     """
     from PySide6.QtCore import QObject, Signal
     from ui.pages.controls import ControlsPage
@@ -746,11 +746,8 @@ def the_fiber_button_is_dead_for_the_whole_power_sequence():
         opened_file_changed = Signal(object); galvo_power_changed = Signal(object)
         galvo_position_changed = Signal(float, float)
         laser_power_changed = Signal(object, int)
-        # The stub has to declare every signal ControlsPage.wire connects to:
-        # __getattr__ below hands back a plain function for anything missing,
-        # and .connect on a function is an AttributeError that reads like a
-        # failure of the thing under test. This one was the red guide beam.
         laser_red_light_changed = Signal(bool)
+        laser_armed_changed = Signal(bool)
         machine_flags_changed = Signal(dict); feed_rate_changed = Signal(object)
         diode_power_changed = Signal(float); fiber_power_changed = Signal(float, bool)
         oxygen_changed = Signal(object)
@@ -758,15 +755,77 @@ def the_fiber_button_is_dead_for_the_whole_power_sequence():
         galvo_power = None; galvo_position = (0.0, 0.0)
         laser_power = False; laser_sequence = 0
         laser_red_light = False
+        laser_armed = False
         diode_power = 0.0; fiber_power = (0.0, False)
         is_serial_connected = True; is_offline_link = False
-        def __init__(self): super().__init__(); self.sent = []
+        def __init__(self):
+            super().__init__(); self.sent = []; self.armed_sent = []
         def flags(self): return {}
         def set_laser_power(self, on): self.sent.append(on)
+        def set_laser_armed(self, on): self.armed_sent.append(bool(on))
         def __getattr__(self, _n): return lambda *a, **k: None
 
     page, conn = ControlsPage(), _Conn()
     page.wire(conn)
+    return page, conn
+
+
+@check
+def the_arm_button_can_always_be_turned_back_off():
+    """Arming is gated; disarming is not, and must never become so.
+
+    Every condition that allows an arm -- supply up, sequencer idle, nothing
+    scanning -- is false the moment a job starts, and that is precisely when the
+    operator is most likely to want the laser off. Gating the button on those
+    same conditions would therefore strand it ARMED for the whole build, with the
+    one control that withdraws Laser_EN greyed out. So: live whenever the machine
+    reports it armed, whatever else is true.
+    """
+    page, conn = _controls_page_and_conn()
+    b = page._btn_arm
+
+    assert not b.isEnabled(), "no supply yet, so there is nothing to arm"
+
+    conn.laser_power, conn.laser_sequence = True, 0
+    conn.laser_power_changed.emit(True, 0)
+    assert b.isEnabled(), "supply up and idle: arming should be offered"
+
+    b.setChecked(True)
+    assert conn.armed_sent == [True], conn.armed_sent
+
+    # The machine confirms, then the job starts. Arming is now refused by CPU-C
+    # and correctly not offered -- but the button is the way out, so it stays live.
+    conn.laser_armed = True
+    conn.laser_armed_changed.emit(True)
+    assert b.text() == "ARMED", b.text()
+
+    conn.machine_status_changed.emit("Run")
+    assert not page._laser_arm_allowed(), "a running scan must not accept a new arm"
+    assert b.isEnabled(), "armed and running: the disarm must still be reachable"
+
+    b.setChecked(False)
+    assert conn.armed_sent == [True, False], conn.armed_sent
+
+    # CPU-C drops the arm by itself on more paths than the button knows about.
+    # The machine wins, and saying so must not send a command back.
+    conn.laser_armed = False
+    conn.laser_armed_changed.emit(False)
+    assert b.text() == "Arm laser", b.text()
+    assert conn.armed_sent == [True, False], \
+        f"reflecting the machine re-commanded it: {conn.armed_sent}"
+
+
+@check
+def the_fiber_button_is_dead_for_the_whole_power_sequence():
+    """Not a slicer check, but it belongs with the other wiring checks here:
+    the gate existed and nothing triggered it, so the button stayed live
+    through a six-second sequence and a second press was refused as "busy".
+
+    Both halves matter. laser_sequence covers the steps CPU-C reports, and the
+    optimistic flag covers the gap before it reports anything -- a click sends
+    the command and CPU-C has no step to report until its loop picks it up.
+    """
+    page, conn = _controls_page_and_conn()
     b = page._bottom_btns["fiber"]
 
     assert b.isEnabled(), "idle and connected, the button should be live"

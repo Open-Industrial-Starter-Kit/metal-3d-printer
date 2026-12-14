@@ -179,12 +179,32 @@ progress for that reason: a label that only changed at the end would look like t
 had done nothing while the machine was clearly clicking.
 
 It cannot make the laser emit. Every step forces the beam outputs safe first -- PWM setpoint
-to zero, MOD+ gate low -- and `Laser_EN` is not driven at all, so the *enable* step that
-would arm the laser is deliberately not part of this sequence. It is refused while a job is
-running, and a second press mid-sequence is refused as `busy`.
+to zero, MOD+ gate low -- and it never touches `Laser_EN`, so the *enable* step that arms the
+laser is deliberately not part of this sequence: that is the **Arm laser** button below. It is
+refused while a job is running, while the laser is armed, and a second press mid-sequence is
+refused as `busy`.
 
-**Laser test** (Controls, under the Z and B columns) is a power slider and a hold-to-fire
-button, plus a **Red beam** toggle. Both are disabled until the fiber laser is powered.
+**Laser test** (Controls, under the Z and B columns) is a power slider, an **Arm laser**
+latch, a hold-to-fire button and a **Red beam** toggle. All are disabled until the fiber
+laser is powered.
+
+**Arm laser is what lets a job fire at all.** Emission needs three things to agree -- this
+arm (`Laser_EN`, DB25 18), the MOD+ gate and a non-zero setpoint -- and a running job drives
+the last two itself, thousands of times a second, for as long as the build takes. No
+dead-man holds for four hours, so the arm is a latch held by the operator: **arm before
+pressing Start, disarm after**. Arming emits nothing by itself; the file still decides where
+the light goes.
+
+The button stays live whenever the machine reports it armed, even mid-job, so the disarm is
+always reachable -- arming is gated, disarming never is. CPU-C refuses a *new* arm once a
+scan is running, and clears the arm itself when the supply drops, when a program finishes or
+errors, and on an aborted layer. The button follows the machine, not the last click.
+
+> Until 2026-12-14 there was no such button, and `Laser_EN` was asserted only for the length
+> of a hand-held **Laser test** burst. **Every job therefore ran unarmed** -- mirrors
+> scanning, gate toggling, setpoint tracking `S`, and no light at all. A hand shot worked and
+> a 131-layer cube produced nothing. If a program traces correctly and produces no part, read
+> the arm first.
 
 The slider runs **10-100%** of 200 W, not 0-100: the RFL-C200A's own range is 20-200 W, so
 below 10% the setpoint is out of spec. CPU-C refuses out-of-range values as well -- the

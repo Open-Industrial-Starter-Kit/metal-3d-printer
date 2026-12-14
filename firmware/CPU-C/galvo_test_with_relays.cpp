@@ -422,11 +422,30 @@ static void run_gcode_frames(PIO pio, uint sm_x, uint sm_y)
             // out-of-range S (see set_power_from_s), and the overwhelmingly likely cause is a
             // file written for the old 0..1000 S scale, which this points straight at.
             layer_mark_done();
+            // This one DOES disarm, unlike programComplete above. A refused line is a
+            // real fault, not a block boundary dressed as one: it happens once, it means
+            // the file is wrong, and nothing good follows it. Dark is the right direction
+            // to fail in here.
+            api_state.laser_armed = false;
             snprintf(body, sizeof(body),
                      "\"event\":\"scanError\",\"layer\":%u,\"byteOffset\":%u%s",
                      (unsigned)gcode_layer_index(), (unsigned)gcode_byte_offset(), speeds);
         } else {
             layer_mark_done();
+            // NOTHING IS DISARMED HERE, and that is not an oversight.
+            //
+            // [2026-12-14] It disarmed here for about an hour, and it broke every build
+            // after the first layer. "programComplete" does not mean the program is
+            // complete on this machine: CPU-B streams ONE LAYER's galvo block at a time
+            // and keeps the M600 for itself, so every layer ends by running out of
+            // buffer -- GCODE_DONE, reported as programComplete with layer 0, because
+            // the layer counter only advances when the interpreter parses an M600 and it
+            // never sees one. Observed over three consecutive layers in the 16:31 log.
+            //
+            // So there is NO end-of-build signal here to hang anything on. CPU-C cannot
+            // tell the last layer from the first; only CPU-B and the operator know. The
+            // arm therefore outlives the program, which is also the right answer: it is
+            // the operator's latch, and the operator puts it down.
             snprintf(body, sizeof(body), "\"event\":\"programComplete\",\"layer\":%u%s",
                      (unsigned)gcode_layer_index(), speeds);
         }
@@ -478,9 +497,13 @@ int main() {
     //[2026-12-02] The Raycus control lines this firmware never asserts used to be left
     // unconfigured, which left them on the pad pull-down rather than held. Drive them to
     // the same level, so the state is held rather than merely probable. Laser_EN is the
-    // emission enable: nothing in this firmware may drive it high, which is also why the
-    // power-up sequence cannot arm the laser. See LASER_CTRL_INACTIVE for why LOW is safe
-    // and why that is not something to re-derive from the schematic.
+    // emission enable, and it boots LOW: whatever a previous session left the machine
+    // doing, a board that has just come up is not armed. See LASER_CTRL_INACTIVE for why
+    // LOW is safe and why that is not something to re-derive from the schematic.
+    //
+    // [2026-12-14] It is raised in exactly one place now -- the want_arm block in main()
+    // -- and only because setLaserArmed or a test burst asked. The power-up sequencer
+    // still cannot arm the laser: powering a laser and arming it stay separate acts.
     static const uint laser_ctrl_pins[] = {
         LASER_EN_PIN, LASER_ERR_RST_PIN, LASER_RED_LIGHT_PIN,
     };
@@ -584,6 +607,7 @@ int main() {
     bool galvo_power_applied      = false;
     bool laser_red_light_applied  = false;
     bool laser_emitting_applied   = false;
+    bool laser_en_applied         = false;   // what Laser_EN was last written to
     bool laser_interlock_applied  = false;
     bool laser_main_power_applied = false;
     bool laser_remote_on_applied  = false;
@@ -850,7 +874,8 @@ int main() {
             //
             // NOTHING HERE EVER EMITS. Every step forces the beam outputs safe first: PWM
             // power to zero and the MOD+ gate low. Powering the laser up is not arming it,
-            // and this cannot do the second. Laser_EN on the DB25 is not driven at all.
+            // and this cannot do the second: Laser_EN belongs to setLaserArmed and to
+            // nothing else, and the sequencer refuses to run under an arm anyway.
             {
                 static absolute_time_t seq_due;
 
@@ -954,23 +979,74 @@ int main() {
                 json_api_emit("\"event\":\"laserTestTimeout\",\"reason\":\"supplyLost\"");
             }
 
+            // The arm does not outlive the supply either. A relay opening underneath an
+            // armed laser would leave getStatus -- and the operator's button -- claiming
+            // an arm the hardware has already lost, and the two must never be able to
+            // disagree about this one. Announced rather than cleared quietly: an arm that
+            // drops itself is news, unlike one the operator cleared on purpose.
+            if (api_state.laser_armed &&
+                !(api_state.laser_interlock && api_state.laser_remote_on
+                  && api_state.laser_main_power)) {
+                api_state.laser_armed = false;
+                json_api_emit("\"event\":\"laserDisarmed\",\"reason\":\"supplyLost\"");
+            }
+
             // Apply it. Laser_EN arms, MOD+ gates, PWM sets the level -- and coming down
             // they are released in the opposite order to going up, so the gate always
             // closes before the arm is withdrawn and never the other way round.
+            //
+            // [2026-12-14] Two things want the arm now: the operator's latch, which a job
+            // runs under, and a test burst, which arms itself so that a hand-held shot
+            // still needs no separate arm. They are OR'd into one wanted level and written
+            // in ONE place, which is what keeps that ordering honest. It was not honest
+            // while laserTest owned the pin itself: releasing the test button withdrew the
+            // arm whatever had set it, and -- the bug this whole latch exists for -- a job
+            // that nobody had held the test button for ran with Laser_EN low from end to
+            // end. Mirrors scanning, gate toggling, setpoint tracking S, and no light.
+            const bool want_arm = api_state.laser_armed || api_state.laser_test_on;
+
+            // Going up: arm BEFORE anything downstream can open the gate.
+            if (want_arm && !laser_en_applied) {
+                laser_en_applied = true;
+                gpio_put(LASER_EN_PIN, LASER_EN_ASSERTED);
+                if (api_state.debugging_base) printf("CPUC: laser ARMED\n");
+            }
+
             if (laser_emitting_applied != api_state.laser_test_on) {
                 laser_emitting_applied = api_state.laser_test_on;
-                if (laser_emitting_applied) {
-                    gpio_put(LASER_EN_PIN, LASER_EN_ASSERTED);
-                    laser_apply(true, api_state.laser_test_power);
-                } else {
-                    laser_apply(false, 0.0f);                    // gate shut, setpoint 0
-                    gpio_put(LASER_EN_PIN, LASER_CTRL_INACTIVE); // then disarm
-                }
+                laser_apply(laser_emitting_applied,
+                            laser_emitting_applied ? api_state.laser_test_power : 0.0f);
                 if (api_state.debugging_base)
                     printf("CPUC: laser EMISSION %s\n", laser_emitting_applied ? "ON" : "OFF");
             } else if (laser_emitting_applied) {
                 // Power can be moved mid-burst by the slider; the gate stays as it is.
                 laser_apply(true, api_state.laser_test_power);
+            }
+
+            // Going down: shut the gate, THEN withdraw the arm. The gate is shut here
+            // unconditionally rather than left to whoever opened it, because during a job
+            // the interpreter re-opens it every frame and a disarm has to win the race it
+            // is in. It wins it twice over: the frame after this one may well re-open the
+            // gate, but Laser_EN is low by then and an open gate on a disarmed laser is
+            // just a logic level. Note that this does NOT stop the job -- the scan runs on
+            // dark, and stopping it is a separate button, deliberately.
+            if (!want_arm && laser_en_applied) {
+                laser_apply(false, 0.0f);
+                laser_en_applied = false;
+                gpio_put(LASER_EN_PIN, LASER_CTRL_INACTIVE);
+                if (api_state.debugging_base) printf("CPUC: laser DISARMED\n");
+            }
+
+            // The bench setpoint, applied LAST so nothing above can overwrite it in the
+            // same pass -- in particular the disarm path, which zeroes the level on its
+            // way out. Gate explicitly false: this parks volts on DB25 12 and nothing
+            // else. Pending-flag rather than a continuous write, so it costs one
+            // comparison per loop once applied and leaves the outputs alone afterwards.
+            if (api_state.laser_setpoint_pending) {
+                api_state.laser_setpoint_pending = false;
+                laser_apply(false, api_state.laser_setpoint_pct / 100.0f);
+                if (api_state.debugging_base)
+                    printf("CPUC: bench setpoint %.1f%%\n", (double)api_state.laser_setpoint_pct);
             }
 
             if (laser_red_light_applied != api_state.laser_red_light) {

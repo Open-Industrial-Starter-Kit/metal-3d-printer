@@ -680,6 +680,11 @@ class Connection(QObject):
     #: command can be refused, and powering the laser down clears the flag in
     #: the firmware without the button hearing about it.
     laser_red_light_changed   = Signal(bool)
+    #: CPU-C's Laser_EN arm (DB25 18), as the machine reports it. True while the
+    #: fiber is armed and a job's gate would actually produce light. Emitted on a
+    #: delta, including when CPU-C drops the arm by itself -- which it does when
+    #: the supply goes down and when a program finishes, aborts or is refused.
+    laser_armed_changed       = Signal(bool)
     #: CPU-C's commanded mirror position, in mm of scan field: (x, y).
     galvo_position_changed    = Signal(float, float)
     #: Chamber oxygen, percent by volume -- or None when the sensor does not
@@ -720,6 +725,7 @@ class Connection(QObject):
         self._galvo_power: bool | None = None
         self._laser_power: bool | None = None
         self._laser_red: bool = False
+        self._laser_armed: bool = False
         self._laser_seq: int = 0
         #: CPU-C's last reported mirror position (mm of field).
         self._galvo_pos: tuple[float, float] = (0.0, 0.0)
@@ -899,6 +905,33 @@ class Connection(QObject):
         self.cpuc({"type": "command", "commandType": "setLaserRedLight",
                    "value": bool(on)})
 
+    def set_laser_armed(self, on: bool) -> None:
+        """Laser_EN on DB25 18: the latch that lets a job fire at all.
+
+        A latch, unlike `laser_test` below, and that is the whole point. Emission
+        needs three things to agree -- this arm, the MOD+ gate, and a non-zero
+        setpoint -- and a running job drives the last two itself, thousands of
+        times a second, for as long as the build takes. No dead-man can hold for
+        that, so the arm is held by the operator instead: set before the job,
+        cleared after.
+
+        Arming emits nothing on its own. It opens no gate and moves no setpoint;
+        it makes the laser willing, and the file still decides where light goes.
+
+        Before this existed, only `laser_test` ever asserted Laser_EN -- and it
+        withdrew it again on release. A job therefore ran with the arm low from
+        end to end: mirrors scanning, gate toggling, setpoint tracking S, and no
+        light at all. A hand-held shot worked; a 131-layer cube produced nothing.
+
+        No optimistic update: CPU-C refuses an arm outright when the supply is
+        part-way up or a scan is already running, and a button that showed ARMED
+        on a refusal would be the one lie this control must not tell. The status
+        read reconciles instead.
+        """
+        self.cpuc({"type": "command", "commandType": "setLaserArmed",
+                   "value": bool(on)})
+        self.request_galvo_status()
+
     def laser_test(self, on: bool, power_pct: int = 0) -> None:
         """Hold-to-fire emission. THIS ONE EMITS -- 20 W at the floor, 200 W at
         the top, invisible, and instantly blinding off any specular surface.
@@ -925,6 +958,12 @@ class Connection(QObject):
     def laser_red_light(self) -> bool:
         """True when CPU-C last reported the red guide beam lit."""
         return self._laser_red
+
+    @property
+    def laser_armed(self) -> bool:
+        """True when CPU-C last reported Laser_EN asserted — the fiber is armed
+        and a job's gate would produce light."""
+        return self._laser_armed
 
     @property
     def laser_power(self) -> bool | None:
@@ -1781,6 +1820,16 @@ class Connection(QObject):
                 self._laser_red = red
                 self.laser_red_light_changed.emit(red)
 
+        # The arm, read back rather than remembered. CPU-C clears it by itself on
+        # several paths the app never hears about directly -- the supply dropping,
+        # a program finishing, a scan refused on a bad line -- so the button has to
+        # follow the machine and never the other way round.
+        if "laserArmed" in p:
+            armed = bool(p["laserArmed"])
+            if armed != self._laser_armed:
+                self._laser_armed = armed
+                self.laser_armed_changed.emit(armed)
+
         # The fiber's own setpoint, read back from CPU-C. Before the
         # galvoX/galvoY block below, which returns early on a malformed pair --
         # anything after it would be skipped on the one reply most likely to be
@@ -2231,6 +2280,23 @@ class Connection(QObject):
         if self._flags.get("jobRunning") or self._flags.get("jobPaused"):
             self._job_watch = watch          # back on (resume): keep watching
             return
+
+        # The build is genuinely over, so put the arm down.
+        #
+        # CPU-C cannot do this itself, and that is not a gap in it. CPU-B streams
+        # ONE layer's galvo block at a time and keeps the M600 for itself, so every
+        # layer ends by running out of buffer and is reported as `programComplete`
+        # with layer 0 -- CPU-C cannot tell the last layer from the first. It did
+        # disarm on that event for an hour on 2026-12-14, and every build went dark
+        # after layer one.
+        #
+        # This app is the only part of the system that knows a BUILD ended, so the
+        # disarm belongs here. It is a courtesy, not the safety mechanism: the
+        # operator's own disarm is that. It runs after a stop as well as after a
+        # clean finish, so neither is a special case anyone has to remember.
+        if self._laser_armed:
+            self.set_laser_armed(False)
+
         peak = watch["peak"]
         if watch["stopped"] or (0 < peak < JOB_DONE_MIN_PERCENT):
             return
@@ -2259,6 +2325,13 @@ class Connection(QObject):
         if self._galvo_power is not None:
             self._galvo_power = None
             self.galvo_power_changed.emit(None)
+        # Same for the arm, and for a stronger reason: a button still reading
+        # ARMED after the link went down claims something about a 200 W laser
+        # that nothing on this end can still see. Forget it; the first status
+        # read after a reconnect says what is actually true.
+        if self._laser_armed:
+            self._laser_armed = False
+            self.laser_armed_changed.emit(False)
         # Also the tool length: it is emitted on a delta too, so a machine
         # reporting the same length as the last one would never re-emit and
         # the card would sit on its placeholder for good.

@@ -385,11 +385,19 @@ machine's; the envelope's sign was Piccola's. Nothing is inverted, and
 **The laser is armed by hand, deliberately.** A sliced program contains no
 arming step and will not be given one. `M3` inside an `M611` block reaches
 CPU-C's interpreter, which drives the gate (`Laser_MOD+`) and the analog
-setpoint (`Laser_PWM`) — but **not** `Laser_EN`, which is driven in exactly one
-place in CPU-C, inside `laserTest`. So a job traces its whole geometry with
-emission enable deasserted. Powering the head and arming it stay operator
-actions on a Class 4 200 W source, for both lasers; the program's job is the
-geometry.
+setpoint (`Laser_PWM`) — but **not** `Laser_EN`. That line is raised only by
+the operator, with the **Arm laser** button (`setLaserArmed`), and it latches
+until they clear it or the run ends. So a job gates a laser somebody has
+already armed, and an unarmed machine traces its whole geometry dark.
+
+Until 2026-12-14 there was no such button: `Laser_EN` was asserted only for the
+length of a hand-held `laserTest` burst and withdrawn on release, so **every job
+ran unarmed** — mirrors scanning, gate toggling, setpoint tracking `S`, and no
+light. A hand shot worked and a 131-layer cube produced nothing. The arm has to
+outlive a build, which is why it is a latch when everything else touching
+emission here is a dead-man. Powering the head and arming it stay separate
+operator actions on a Class 4 200 W source, for both lasers; the program's job
+is the geometry.
 
 **The exposure numbers are a starting point, not a parameter set.**
 `GalvoPost.default_overrides` opens the galvo panel at 400–800 mm/s and

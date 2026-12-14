@@ -19,9 +19,10 @@ nothing, so:
 So a file can be started, watched, and started again with the chamber as it
 is. Nothing sweeps the bed between runs.
 
-The laser is not armed by any of this. `Laser_EN` (DB25 pin 18) is not driven
-by the firmware at all, so the `S80` in these files is a PWM setpoint and
-nothing more — on a dry machine this is the mirrors moving and nothing else.
+The laser is not armed by any of this. A file sets the gate and the level;
+`Laser_EN` (DB25 pin 18) is the operator's, through `setLaserArmed`. So on an
+unarmed machine the `S80` in these files is a PWM setpoint and nothing more —
+the mirrors moving and nothing else. Arm first and the same file emits.
 
 ## Before a run
 

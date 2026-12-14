@@ -64,8 +64,9 @@ FIELD = 250.0
 #: Nothing is emitted closer than this to an edge; a pattern that would is a bug.
 EDGE_MARGIN = 10.0
 
-#: S word. The laser is not armed by any of this -- Laser_EN is not driven by
-#: the firmware at all -- so this is a PWM setpoint and nothing more.
+#: S word. The laser is not armed by any of this: a file sets the gate and the
+#: level, and Laser_EN is the operator's (setLaserArmed). On an unarmed machine
+#: this is a PWM setpoint and nothing more.
 POWER = 80            # S word: a PERCENTAGE of full scale (GCODE_S_MAX = 100), so 160 W
 
 #: (mm/s, filename suffix). mm/s * 60 is the F word, grbl's mm/min.

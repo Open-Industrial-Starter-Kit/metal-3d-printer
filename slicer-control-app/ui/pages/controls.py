@@ -1104,7 +1104,8 @@ class ControlsPage(QWidget):
         #
         # This energises the laser's supply. It cannot make it emit: every step
         # of the sequence forces the PWM setpoint to zero and the MOD+ gate
-        # low, and Laser_EN on the DB25 is not driven at all.
+        # low, and it never touches Laser_EN -- arming is the Arm laser button
+        # in the laser row, and CPU-C refuses to run this sequence under an arm.
         move_grid.addWidget(_btn("fiber", None, "Fiber laser power on/off",
                                  checkable=True, w=150, min_w=110), 1, 2)
         # The 24 V diode laser, which hangs off CPU-A's spindle output -- X and
@@ -1356,6 +1357,7 @@ class ControlsPage(QWidget):
         b["diode"].clicked.connect(self._on_diode)
         conn.laser_power_changed.connect(self._on_laser_power)
         conn.laser_red_light_changed.connect(self._on_red_light_state)
+        conn.laser_armed_changed.connect(self._on_armed_state)
         conn.request_galvo_status(silent=True)
 
         # Reflect machine flags back into the toggles (dry run)
@@ -1545,6 +1547,42 @@ class ControlsPage(QWidget):
         row.addWidget(self._laser_watts)
         sl.addLayout(row)
 
+        # ── the arm ─────────────────────────────────────────────────────────
+        #
+        # Its own row, above the other two, because it is not their sibling: red
+        # beam and laser test are things you do, and this is the condition under
+        # which the machine can do anything at all. Nothing comes out of the head
+        # while this is off -- not from a job, not from a file, not from a bug --
+        # and everything can while it is on.
+        arow = QHBoxLayout()
+        arow.setContentsMargins(px(14), px(6), px(4), 0)
+
+        self._btn_arm = QPushButton("Arm laser")
+        self._btn_arm.setCheckable(True)
+        self._btn_arm.setCursor(QCursor(Qt.PointingHandCursor))
+
+        def _arm_style(x):
+            x.setMinimumHeight(px(34))
+            x.setStyleSheet(f"""
+                QPushButton {{
+                    background: {WHITE}; color: {TXT};
+                    border: 1px solid {BORDER}; border-radius: {px(8)}px;
+                    padding: {px(2)}px {px(10)}px;
+                }}
+                QPushButton:hover    {{ background: #E0E0E0; }}
+                QPushButton:pressed  {{ background: #D0D0D0; }}
+                QPushButton:checked  {{
+                    background: {ERR_C}; color: {WTXT};
+                    border: 1px solid {ERR_C}; font-weight: bold;
+                }}
+                QPushButton:disabled {{ color: {TXT3}; background: {LIGHT}; }}
+            """)
+        autoscale(self._btn_arm, _arm_style)
+        self._btn_arm.toggled.connect(self._on_arm_toggled)
+
+        arow.addWidget(self._btn_arm, 1)
+        sl.addLayout(arow)
+
         # ── the two buttons ─────────────────────────────────────────────────
         brow = QHBoxLayout()
         brow.setContentsMargins(px(14), px(6), px(4), 0)
@@ -1609,12 +1647,48 @@ class ControlsPage(QWidget):
                 and c.laser_sequence == 0
                 and "run" not in (self._machine_status or ""))
 
+    def _laser_arm_allowed(self) -> bool:
+        """Arming needs the supply fully up, the sequencer idle and no scan in
+        progress — CPU-C refuses all three cases, and arming mid-scan would put
+        the first light out at whatever point in the hatch the packet landed on.
+
+        Disarming is not gated by this. See _sync_laser_row: the button stays live
+        whenever the machine reports it armed, so there is always a way back off.
+        """
+        c = self._conn
+        return (c is not None
+                and c.laser_power is True
+                and c.laser_sequence == 0
+                and "run" not in (self._machine_status or ""))
+
     def _sync_laser_row(self, *_) -> None:
+        # Guarded on the LAST widget of the row, not the first. The slider connects
+        # its valueChanged part-way through building the row, so a slider that
+        # exists proves nothing about the buttons this touches further down.
         sl = getattr(self, "_laser_slider", None)
-        if sl is None:
+        if sl is None or getattr(self, "_btn_fire", None) is None:
             return
         pct = int(sl.value())
         self._laser_watts.setText(f"{pct * 2} W")       # 200 W full scale
+
+        # The arm first: the fire button below is gated on the supply, but this one
+        # is gated on the supply OR on already being armed, which is the difference
+        # between a control you can get out of and one that can strand you.
+        armed = bool(self._conn.laser_armed) if self._conn is not None else False
+        self._btn_arm.setEnabled(armed or self._laser_arm_allowed())
+        if armed:
+            self._btn_arm.setToolTip(
+                "ARMED — Laser_EN asserted. A running job will fire. Press to disarm.")
+        elif self._laser_arm_allowed():
+            self._btn_arm.setToolTip(
+                "Arm the fiber (Laser_EN, DB25 18) so a job can fire. Emits nothing by "
+                "itself: the file still decides where the light goes. Arm before pressing "
+                "Start — CPU-C refuses an arm once a scan is running.")
+        else:
+            self._btn_arm.setToolTip(
+                "Arm laser: needs the fiber laser powered (run Fiber laser first) and "
+                "no scan running")
+
         ok = self._laser_test_allowed()
         self._btn_fire.setEnabled(ok)
         self._btn_red.setEnabled(ok)
@@ -1629,6 +1703,31 @@ class ControlsPage(QWidget):
             self._btn_fire.setToolTip(
                 f"Hold to emit at {pct * 2} W. Releasing stops it; so does letting the "
                 f"app go quiet for {LASER_WATCHDOG_NOTE} ms.")
+
+    def _on_arm_toggled(self, on: bool) -> None:
+        # Label as well as colour, for the same reason the red button carries one:
+        # colour alone is the cue somebody can be unable to see, and this one says
+        # whether the machine is in a state where light can leave the head.
+        self._btn_arm.setText("ARMED" if on else "Arm laser")
+        if self._conn is not None:
+            self._conn.set_laser_armed(bool(on))
+        self._sync_laser_row()
+
+    def _on_armed_state(self, armed: bool) -> None:
+        """CPU-C's own view of Laser_EN, from getStatus.
+
+        The machine wins, always. It clears the arm by itself on more paths than
+        the button can know about — the supply dropping, a program finishing, a
+        scan refused on a bad line, an aborted layer — and it refuses an arm the
+        button has already latched if a sequence or a scan is in the way. Reflect,
+        never re-command: this handler must not be able to arm anything.
+        """
+        if self._btn_arm.isChecked() != armed:
+            self._btn_arm.blockSignals(True)
+            self._btn_arm.setChecked(armed)
+            self._btn_arm.blockSignals(False)
+        self._btn_arm.setText("ARMED" if armed else "Arm laser")
+        self._sync_laser_row()
 
     def _on_red_beam(self, on: bool) -> None:
         # Label as well as colour. Same reason as the fire button: colour alone

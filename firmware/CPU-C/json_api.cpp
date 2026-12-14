@@ -161,10 +161,14 @@ api_state_t api_state = {
     .laser_seq_up           = false,
 
     .laser_red_light        = false,
+    .laser_armed            = false,   // nothing is armed by powering the board
     .laser_test_on          = false,
     .laser_test_power       = 0.0f,
     .laser_test_deadline_ms = 0,
     .laser_test_started_ms  = 0,
+
+    .laser_setpoint_pending = false,   // no bench setpoint parked at boot
+    .laser_setpoint_pct     = 0.0f,
 
     .galvo_position_pending = false,
     .galvo_position_x_mm    = 0.0,
@@ -345,9 +349,10 @@ static void handle_get(api_source_t src, const char *json)
     }
 
     // getStatus is the longest reply and the one that grows: 319 chars at idle
-    // before laserPower/laserGate, 358 with them. It truncated uptimeMs
-    // mid-number at 320, which read as a rebooting board. Keep the slack.
-    char body[448];
+    // before laserPower/laserGate, 358 with them, 377 once laserArmed joined.
+    // It truncated uptimeMs mid-number at 320, which read as a rebooting board.
+    // Keep the slack -- this reply has grown three times now.
+    char body[512];
 
     if (strcmp(what, "getFirmwareVersion") == 0) {
         snprintf(body, sizeof(body),
@@ -361,7 +366,8 @@ static void handle_get(api_source_t src, const char *json)
                  "\"galvoStreaming\":%s,\"galvoPower\":%s,"
                  "\"laserInterlock\":%s,\"laserMainPower\":%s,\"laserRemoteOn\":%s,"
                  "\"laserSequence\":%d,"
-                 "\"laserPowered\":%s,\"laserRedLight\":%s,\"laserEmitting\":%s,"
+                 "\"laserPowered\":%s,\"laserRedLight\":%s,"
+                 "\"laserArmed\":%s,\"laserEmitting\":%s,"
                  "\"laserPower\":%.1f,\"laserGate\":%s,"
                  "\"galvoX\":%.3f,\"galvoY\":%.3f,"
                  "\"shape\":%d,\"numPoints\":%d,\"uptimeMs\":%lu",
@@ -374,6 +380,7 @@ static void handle_get(api_source_t src, const char *json)
                  api_state.laser_seq_step,
                  laser_is_powered() ? "true" : "false",
                  api_state.laser_red_light ? "true" : "false",
+                 api_state.laser_armed ? "true" : "false",
                  api_state.laser_test_on ? "true" : "false",
                  (double)api_state.laser_applied_pct,
                  api_state.laser_gate_open ? "true" : "false",
@@ -759,6 +766,85 @@ static void handle_command(api_source_t src, const char *json)
         api_send(src, value ? "\"result\":\"success\",\"redLight\":true"
                             : "\"result\":\"success\",\"redLight\":false");
 
+    } else if (strcmp(what, "setLaserArmed") == 0) {
+
+        // Laser_EN on DB25 18, latched, so that a job can fire at all. See
+        // api_state.laser_armed for why this is a latch when everything else
+        // touching emission is a dead-man.
+        //
+        // This command does not emit. It cannot: the gate stays wherever it was,
+        // and the setpoint is untouched. What it changes is whether the gate the
+        // interpreter is already opening means anything.
+        if (!json_get_bool(json, "value", &value)) { api_fail(src, "missingJsonKey"); return; }
+
+        if (!value) {
+            // Disarming is always allowed, never fails and is never busy. It is the
+            // operator saying stop, and a stop that can be refused is not a stop.
+            api_state.laser_armed = false;
+            api_send(src, "\"result\":\"success\",\"armed\":false");
+            return;
+        }
+
+        // Everything below refuses rather than arms.
+
+        // The supply has to be up, for the same reason laserTest insists on it:
+        // asserting an enable into a laser that cannot act on it teaches the
+        // operator nothing except that it did not fire this time.
+        if (!laser_is_powered()) { api_fail(src, "laserNotPowered"); return; }
+
+        // Not while the sequencer is stepping -- the relays this arm depends on are
+        // still moving, and arming into a half-made supply is the state nobody can
+        // reason about.
+        if (api_state.laser_seq_step != 0) { api_fail(src, "busy"); return; }
+
+        // Not mid-scan either. The interpreter opens and closes the gate thousands
+        // of times a second, so arming during a run puts the first light out at
+        // whatever arbitrary point in the hatch the packet happened to land on, with
+        // the preceding tracks of that layer unfused underneath it. Arm first, then
+        // start: the first emission is then where the file says it should be.
+        if (gcode_is_running()) { api_fail(src, "busy"); return; }
+
+        // Drop any parked bench setpoint on the way up, so an arm always starts from
+        // zero volts rather than from whatever the last measurement left sitting there.
+        api_state.laser_setpoint_pct     = 0.0f;
+        api_state.laser_setpoint_pending = true;
+
+        api_state.laser_armed = true;
+        api_send(src, "\"result\":\"success\",\"armed\":true");
+
+    } else if (strcmp(what, "setLaserSetpoint") == 0) {
+
+        // The analog level on Laser_PWM (DB25 12), gate shut, arm untouched. See
+        // api_state.laser_setpoint_pending for why this cannot emit.
+        double pct;
+        if (!json_get_double(json, "value", &pct)) { api_fail(src, "missingJsonKey"); return; }
+
+        // The full 0-100, the sub-S10 range included. laserTest refuses below 10
+        // because 20 W is the laser's floor and what it emits underneath is undefined
+        // -- but nothing is emitting here, and the low end is exactly where a mis-set
+        // trim shows itself first. Measuring a range is not commanding it.
+        if (pct < 0.0 || pct > 100.0) { api_fail(src, "powerOutOfRange"); return; }
+
+        // Refused wherever something else owns the beam outputs. The interpreter
+        // rewrites them every frame and a burst rewrites them every loop, so a
+        // setpoint parked underneath either would be measured and believed while the
+        // meter was actually reading somebody else's number.
+        if (gcode_is_running())            { api_fail(src, "busy"); return; }
+        if (api_state.laser_test_on)       { api_fail(src, "busy"); return; }
+        if (api_state.laser_seq_step != 0) { api_fail(src, "busy"); return; }
+
+        // And refused while armed. Not because it could fire -- it could not -- but
+        // because an armed machine is one somebody intends to fire, and a bench
+        // instrument has no business being live on it. Disarm, measure, re-arm.
+        if (api_state.laser_armed)         { api_fail(src, "laserArmed"); return; }
+
+        api_state.laser_setpoint_pct     = (float)pct;
+        api_state.laser_setpoint_pending = true;
+
+        char sb[80];
+        snprintf(sb, sizeof(sb), "\"result\":\"success\",\"setpoint\":%.1f", pct);
+        api_send(src, sb);
+
     } else if (strcmp(what, "laserTest") == 0) {
 
         // THE ONE COMMAND IN THIS FIRMWARE THAT CAN EMIT.
@@ -828,6 +914,13 @@ static void handle_command(api_source_t src, const char *json)
         // it is holding the fire button would arm into an unexpected state. Make the
         // operator let go first.
         if (api_state.laser_test_on) { api_fail(src, "busy"); return; }
+
+        // Nor underneath an arm. Going down under one would withdraw Laser_EN as a
+        // side effect of a relay opening, which is the laser's emergency path, not
+        // its shutdown order; going up under one would leave the machine armed the
+        // instant the supply came back, with nobody having asked for it since.
+        // Make the operator disarm first -- one click, in the right order.
+        if (api_state.laser_armed) { api_fail(src, "busy"); return; }
 
         // Going down takes the guide beam with it. It is driven from the same DB25 block
         // and means nothing once the supply is off; leaving the flag set would make
@@ -928,6 +1021,14 @@ static void handle_command(api_source_t src, const char *json)
 
         gcode_abort();
         layer_mark_done();
+        // An aborted run is a finished one as far as the arm is concerned, the same as
+        // programComplete and scanError in run_gcode_frames. The beam is gated off by the
+        // running -> not-running invariant in main(); this withdraws Laser_EN behind it,
+        // so the operator cannot walk away from a stopped job with the laser still armed.
+        // Deliberately NOT done on a layer boundary or a pause: those clear s_running too
+        // and are meant to be resumed, so disarming there would need a fresh arm after
+        // every recoat.
+        api_state.laser_armed = false;
         api_ok(src);
 
     } else if (strcmp(what, "clearLayer") == 0) {
@@ -1044,6 +1145,9 @@ void json_api_init(api_write_fn write_usb, api_write_fn write_cpub)
     // Emission state is cleared on every init, not just at boot: whatever a previous
     // session was doing, a re-init means nobody is holding the button now.
     api_state.laser_test_on   = false;
+    api_state.laser_armed     = false;
+    api_state.laser_setpoint_pending = false;
+    api_state.laser_setpoint_pct     = 0.0f;
     api_state.laser_red_light = false;
 
     api_state.laser_seq_interlock_ms = 1000;
