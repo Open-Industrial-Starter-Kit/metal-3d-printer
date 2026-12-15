@@ -394,8 +394,8 @@ spin up on `setLaserArmed:true` and stop on `setLaserArmed:false`**, repeatably.
 that ignored DB25 18 could not do that, so this unit reads the external enable and changes
 state on it: GPIO level, TM74HC245 buffer, DB25 pin and polarity are proven end to end by a
 cue you can hear from across the room. It is also a free second indicator of arm state,
-independent of anything the app believes. **This says nothing about AD mode** — the power
-setpoint is a separate question and still open below.
+independent of anything the app believes. It says nothing about AD mode by itself; that
+was settled separately — see below.
 
 | Allowed | | Refused, by name and reason | |
 | --- | --- | --- | --- |
@@ -595,8 +595,9 @@ does not match is the board's trim, and it would otherwise corrupt every exposur
 the machine while looking exactly like wrong process parameters.
 
 **What it does NOT test:** whether the laser *acts* on pin 12. That is AD mode, a separate
-question — see the `laserSerial` section. A perfect 8 V means nothing if AD mode is off,
-because the laser then takes its power from RS-232/Ethernet instead (guide §4.7.3 step 4).
+question — and **AD mode is enabled on this unit** (2026-12-15), so it does act on it. That
+makes this walk the calibration of the machine's whole power axis, not a wiring check: the
+volts measured here are the watts the powder gets.
 
 ### `laserTest` — hold-to-fire emission
 
@@ -629,10 +630,11 @@ caps one burst regardless; releasing and pressing again starts a new one.
   level written in one place in `main()`, releasing the test button no longer withdraws an
   arm the operator set for a job.
 
-**Still unverified on hardware:** whether AD mode is enabled on this unit. Guide §4.7.3
-step 4 says the 0–10 V analog pin sets power *in AD enable mode*, and power comes from
-RS-232/Ethernet when it is off. If AD mode is off, `power` does nothing and the laser
-fires at whatever its internal setting is. Confirm before trusting the slider.
+**AD mode is enabled on this unit — confirmed 2026-12-15.** Guide §4.7.3 step 4 says the
+0–10 V analog pin sets power *in AD enable mode*, and that power comes from RS-232/Ethernet
+when it is off; it is on, so `power` here is the real power control and the slider means
+what it says. What stands between a `power` value and emitted watts is therefore the
+board's own 0–10 V converter and its trim, which is why `setLaserSetpoint` exists.
 
 **Stepped from the main loop, not slept through in the handler.** The command returns
 immediately and the sequence runs over the following seconds, so the JSON API stays

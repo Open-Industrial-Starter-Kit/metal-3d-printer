@@ -279,7 +279,7 @@ Two things about that path are worth knowing before reading the code:
 Current work:
 
 - developing the 316L process window for the fiber configuration
-- verifying the scan field scale and the laser's analog power mode
+- verifying the scan field scale, the last unknown between a commanded number and the bed
 - adaptation to the latest version of the control board
 
 ## License

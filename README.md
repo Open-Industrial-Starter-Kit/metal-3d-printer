@@ -57,6 +57,7 @@ Specifications
 | Source | Raycus RFL-C200A, single-mode fiber laser |
 | Wavelength | 1080 nm ± 5 nm |
 | Rated optical power | 200 W; settable range 20-200 W (the 10% floor is the laser's, not ours) |
+| Power control | 0-10 V analog from the board, AD mode enabled on the laser |
 | Beam quality | M² < 1.3, IQB output head |
 | Beam delivery | QCS / IQB collimator into a 2× beam expander |
 | Scan head | innoSCAN II-20 galvanometer, driven over XY2-100 |
@@ -65,8 +66,11 @@ Specifications
 | Matched hatch | 0.09 mm |
 | Usable scan speed | 30,000 mm/s as configured - the limit is corner settling time, not scan-head bandwidth |
 
-The field-to-command scale of the scan head and the laser's analog power mode are still
-being verified, so the numbers commanded in a fiber job are not yet treated as absolute.
+Power is commanded as a percentage and reaches the laser as an analog voltage, so the
+board's 0-10 V converter is trimmed against a meter rather than trusted. The one figure
+still being verified is the **field-to-command scale of the scan head**, which sets how
+much of a commanded millimetre the mirrors actually draw - and with it the delivered
+energy density.
 
 <img src="media/OISK_Metal_3D_Printer_Gantry_CAD.jpg" width="49%"> <img src="media/OISK_Metal_3D_Printer_Cylinders_CAD.jpg" width="27%">
 
@@ -244,8 +248,8 @@ Current work on the machine:
 - developing the 316L process window for the fiber configuration. The diode recipe does not
   carry over: a ~80 µm spot against 0.15 × 0.25 mm, 200 W against 60 W, and scan speeds an
   order of magnitude higher
-- verifying the scan field scale and the laser's analog power mode, so that a commanded
-  power and feed can be trusted as absolute values
+- verifying the scan field scale, so that a commanded feed and hatch - and with them the
+  energy density - can be trusted as absolute values
 - re-measuring the bed offsets and the remaining machine coordinates on Control Board V2
 - completing the port of the slicer and control app to this machine
 
