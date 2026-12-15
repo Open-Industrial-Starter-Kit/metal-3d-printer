@@ -262,10 +262,24 @@ port to CPU-A and touches nothing else.
 
 ## Status
 
+The three firmwares run a build together. In December 2026 a sliced part was built with the
+galvo scanner and the RFL-C200A: CPU-B sequenced the program off the microSD card, CPU-A ran
+the powder routine as grblHAL motion, and CPU-C scanned each layer while gating the fiber
+laser. The diode source is the other half of the board: it hangs off CPU-A's spindle
+output, so grblHAL modulates it against the gantry's own motion and plain G-code drives it.
+
+Two things about that path are worth knowing before reading the code:
+
+- **CPU-B streams one layer's galvo block at a time and keeps the `M600` for itself**, so
+  CPU-C sees a complete program per layer and reports `programComplete` at every layer end.
+  CPU-C has no end-of-build signal, and its layer index does not advance on its own.
+- **Neither laser is armed by the program.** Arming is an operator action through the API;
+  a job runs its whole path with emission enable deasserted unless a human has armed it.
+
 Current work:
 
-- testing of the galvo firmware code on CPU-C
-- integration of the communication between the three CPU firmwares
+- developing the 316L process window for the fiber configuration
+- verifying the scan field scale and the laser's analog power mode
 - adaptation to the latest version of the control board
 
 ## License

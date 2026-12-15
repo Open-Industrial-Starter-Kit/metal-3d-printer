@@ -12,6 +12,8 @@ The OISK Metal 3D Printer is an open source metal additive manufacturing machine
 
 The machine is built around a Cartesian gantry carrying the optics over a circular build area, with a reserve cylinder and a printing cylinder driven by stepper-actuated pistons, a blade recoater for powder deposition, and a fully enclosed 3 mm aluminium cabinet running a nitrogen atmosphere. The current prototype runs a **60 W, 450 nm blue diode** source and has been validated with **316L stainless steel**.
 
+As of December 2026 the prototype drives **both** sources from the same controller, which makes it a **dual-source** machine in operation and not only in concept. The diode configuration is the validated one, with a geometrically complete 316L part behind it. The **200 W fiber** configuration now builds as well: the Control Board V2 runs a sliced part layer by layer, synchronising the linear axes that recoat the powder with the galvanometer scanner and the fiber laser's emission, out of one program. Its process parameters are still being developed - see [Status](#status).
+
 The aim of the project is to make metal additive manufacturing accessible outside of the proprietary, closed and expensive machine market, by releasing a replicable machine with open CAD, open electronics, open documentation and open software.
 
 <img src="media/OISK_Metal_3D_Printer_Overview.jpg" width="100%">
@@ -22,8 +24,8 @@ Specifications
 --
 
 - process: Laser Powder Bed Fusion (LPBF)
-- configuration: dual-configuration laser source (multi-diode / fiber)
-- laser: 60 W, 450 nm blue diode module
+- configuration: dual-source laser platform (multi-diode / fiber), both sources on one controller
+- laser sources: 60 W / 450 nm blue diode module on the gantry, and a 200 W / 1080 nm fiber laser with a galvanometer scanner - both driven by the same controller from the same program
 - build area: circular build platform
 - motion: Cartesian XY gantry, five axes - X and Y carry the laser head, Z drives the build piston, A the powder reservoir, B the blade recoater
 - axis travel: X 400 mm, Y 200 mm, Z 92 mm, A 102 mm, B 425 mm
@@ -32,7 +34,7 @@ Specifications
 - build chamber: fully enclosed, nitrogen atmosphere, chamber O₂ typically below 0.5% after purge
 - thermal architecture: passive - no build-plate heater, no chamber pre-heat, no active cooling
 - housing: 3 mm aluminium cabinet with laser safety viewing windows, aluminium profile frame
-- controller: Metal 3D Printer Control Board V2 - 3 × RP2350B (motion, supervisor, galvo and laser), grblHAL motion control
+- controller: Metal 3D Printer Control Board V2 - 3 × RP2350B (motion, supervisor, galvo and laser), grblHAL motion control, synchronised galvo scanning and laser gating
 - validated material: 316L (1.4404) stainless steel, gas atomised, 10-45 µm
 - software: OLOS - Open Lab Operating System
 
@@ -47,6 +49,24 @@ Specifications
 | Output stability | 1.8-3.4% attenuation over 30 min continuous operation |
 | Focal length / focus | 40 mm, fixed focus with adjustment lever |
 | Spot size at 60 W | 0.15 × 0.25 mm (rectangular) |
+
+### Fiber laser source specifications
+
+| Property | Value |
+| --- | --- |
+| Source | Raycus RFL-C200A, single-mode fiber laser |
+| Wavelength | 1080 nm ± 5 nm |
+| Rated optical power | 200 W; settable range 20-200 W (the 10% floor is the laser's, not ours) |
+| Beam quality | M² < 1.3, IQB output head |
+| Beam delivery | QCS / IQB collimator into a 2× beam expander |
+| Scan head | innoSCAN II-20 galvanometer, driven over XY2-100 |
+| F-Theta lens | SH-1064-175-254-12-FS - f = 254 mm, 175 × 175 mm field, fused silica |
+| Spot size | ~80 µm |
+| Matched hatch | 0.09 mm |
+| Usable scan speed | 30,000 mm/s as configured - the limit is corner settling time, not scan-head bandwidth |
+
+The field-to-command scale of the scan head and the laser's analog power mode are still
+being verified, so the numbers commanded in a fiber job are not yet treated as absolute.
 
 <img src="media/OISK_Metal_3D_Printer_Gantry_CAD.jpg" width="49%"> <img src="media/OISK_Metal_3D_Printer_Cylinders_CAD.jpg" width="27%">
 
@@ -108,6 +128,31 @@ The machine is driven by the **Metal 3D Printer Control Board V2**, a single boa
 | Storage and UI | microSD, RGB status LED, GPIO/ADC breakout headers |
 
 The oxygen and dust sensor inputs are specific to metal printing: the chamber has to be kept inert and low in oxygen, and fine metal powder has to be monitored in and around the machine.
+
+### Both sources from one program
+
+The point of putting three controllers on one board is that a build needs motion, scanning
+and laser control to stay in step, and these are normally three separate industrial boxes
+with three separate interfaces. Here the slicer emits a single routed program - `M610`
+stage blocks, `M611` galvo blocks and `M600` layer breaks - and the board divides it:
+
+- **CPU-B** reads the program from the microSD card and sequences it. At each layer break it
+  runs the powder routine on CPU-A and then streams that layer's scan block to CPU-C.
+- **CPU-A** executes the stage blocks as ordinary grblHAL motion - reservoir lift, bed step,
+  recoater sweep out and back - and, for a part larger than the scan field, carries the
+  optics across the bed to each scan path instead.
+- **CPU-C** scans the layer on the galvanometer while gating the fiber laser's modulation
+  input and setting its analog power, then hands control back for the next recoat.
+
+The two sources reach the powder by different halves of that board. The **fiber** source is
+gated and set by CPU-C over the DB25 interface, synchronised with the mirrors; the **diode**
+source hangs off CPU-A's spindle output, relay-switched 24 V power plus a 5 V logic PWM that
+grblHAL modulates against the gantry's own motion in laser mode. One is scanned, the other is
+carried, and the layer sequence above is the same for both.
+
+Arming either source is a deliberate operator action. A sliced program carries geometry,
+exposure and recoat, and no arming step, so a whole job can be traced out with emission
+disabled - which is how the motion, the scan paths and the recoat were brought up.
 
 ### Schematic
 
@@ -188,20 +233,28 @@ Files
 Status
 --
 
+**The fiber laser configuration builds.** In December 2026 the Control Board V2 ran a
+sliced part with the galvanometer scanner and the RFL-C200A over a recoated powder bed,
+layer by layer, with all three CPUs synchronised from one program - scanning, laser gating
+and the linear axes that lay each layer of powder. With the validated diode configuration
+alongside it, the machine is dual-source in operation.
+
 Current work on the machine:
 
-- currently testing the galvo firmware code
-- integrating the communication of the 3 CPU firmware
-- modifying the hardware to support the latest version of the PCB
-- upcoming test with the galvo and the fiber laser source
+- developing the 316L process window for the fiber configuration. The diode recipe does not
+  carry over: a ~80 µm spot against 0.15 × 0.25 mm, 200 W against 60 W, and scan speeds an
+  order of magnitude higher
+- verifying the scan field scale and the laser's analog power mode, so that a commanded
+  power and feed can be trusted as absolute values
+- re-measuring the bed offsets and the remaining machine coordinates on Control Board V2
+- completing the port of the slicer and control app to this machine
 
 Roadmap
 --
 
-Next steps planned until December 2026:
+Next steps:
 
-- testing of the fiber laser source (dual-configuration LPBF)
-- integration of the new controller PCB
+- process-parameter campaign on the fiber configuration, to the same standard as the diode one
 - machine refinement based on the prototype results
 - full open documentation release - BOM, CAD, assembly manual
 - further publication in preparation
