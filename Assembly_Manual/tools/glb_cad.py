@@ -284,3 +284,109 @@ def _halve(chunks, wanted):
             remap[used] = np.arange(len(used))
             out.append((verts[used], remap[part]))
     return out
+
+
+# --------------------------------------------------------------------- holes
+def find_holes(verts, faces, radius=(0.0025, 0.0040), min_facets=5,
+               roundness=0.12, coverage=0.75):
+    """Circular through-holes in a welded solid, as (centre, axis, radius).
+
+    The CAD carries no fasteners, so the manual has to put them there, and the
+    machine's own holes would be the place. There are none: run over the whole
+    Frame and Housing branch this finds three, all on the galvo plate and the
+    door handle, and the panels have not one. That is why build_model.py puts
+    the screws on a pattern derived from the sheets instead. A hole is found
+    as a run of triangles that curve into each other - adjacent faces whose
+    normals differ by a little but not by a corner's worth - which is the wall
+    of a cylinder and nothing else in a sheet-metal part. The run is then
+    fitted: the axis is the direction its normals are all perpendicular to, and
+    the rest is a least-squares circle in the plane across that axis.
+
+    `radius` is the half-diameter range to keep, in metres. `roundness` is the
+    largest radial scatter allowed, as a fraction of the radius, and `coverage`
+    the share of a full turn the wall has to span, which is what rejects an
+    edge fillet and a corner radius.
+    """
+    import numpy as np
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    if len(faces) < min_facets:
+        return []
+    tri = verts[faces]
+    normals = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    lengths = np.linalg.norm(normals, axis=1)
+    good = lengths > 1e-12
+    normals[good] /= lengths[good, None]
+
+    # triangle pairs that share an edge
+    edges = np.sort(np.stack([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]], 1)
+                    .reshape(-1, 2), axis=1)
+    owner = np.repeat(np.arange(len(faces)), 3)
+    order = np.lexsort((edges[:, 1], edges[:, 0]))
+    edges, owner = edges[order], owner[order]
+    same = np.all(edges[1:] == edges[:-1], axis=1)
+    left, right = owner[:-1][same], owner[1:][same]
+
+    # keep the pairs that curve: not flat, not a corner
+    cos = np.abs(np.sum(normals[left] * normals[right], axis=1)).clip(-1, 1)
+    angle = np.arccos(cos)
+    curving = (angle > np.deg2rad(4)) & (angle < np.deg2rad(75))
+    left, right = left[curving], right[curving]
+    if not len(left):
+        return []
+
+    graph = coo_matrix((np.ones(len(left), dtype=np.int8), (left, right)),
+                       shape=(len(faces), len(faces)))
+    count, label = connected_components(graph, directed=False)
+
+    out = []
+    for group in range(count):
+        picked = np.flatnonzero(label == group)
+        if len(picked) < min_facets:
+            continue
+        axis = _thin_direction(normals[picked])
+        pts = np.unique(faces[picked].reshape(-1))
+        pts = verts[pts]
+        centre, r, scatter = _fit_circle(pts, axis)
+        if not (radius[0] <= r <= radius[1]) or scatter > roundness * r:
+            continue
+        local = pts - centre
+        u, v = _frame(axis)
+        turn = np.sort(np.arctan2(local @ v, local @ u))
+        gaps = np.diff(np.r_[turn, turn[0] + 2 * np.pi])
+        if (2 * np.pi - gaps.max()) / (2 * np.pi) < coverage:
+            continue
+        out.append((centre, axis, r))
+    return out
+
+
+def _thin_direction(normals):
+    """The direction every one of these normals is perpendicular to."""
+    import numpy as np
+    _w, vectors = np.linalg.eigh(normals.T @ normals)
+    axis = vectors[:, 0]
+    return axis / np.linalg.norm(axis)
+
+
+def _frame(axis):
+    import numpy as np
+    other = np.array([1.0, 0.0, 0.0]) if abs(axis[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    u = np.cross(axis, other)
+    u /= np.linalg.norm(u)
+    return u, np.cross(axis, u)
+
+
+def _fit_circle(pts, axis):
+    """Least-squares circle across `axis`; returns centre, radius, scatter."""
+    import numpy as np
+    u, v = _frame(axis)
+    mid = pts.mean(0)
+    x, y = (pts - mid) @ u, (pts - mid) @ v
+    a = np.c_[x, y, np.ones(len(x))]
+    b = x ** 2 + y ** 2
+    sol, *_ = np.linalg.lstsq(a, b, rcond=None)
+    cx, cy = sol[0] / 2, sol[1] / 2
+    r = np.sqrt(max(sol[2] + cx ** 2 + cy ** 2, 0.0))
+    scatter = float(np.std(np.hypot(x - cx, y - cy) - r))
+    return mid + cx * u + cy * v, float(r), scatter

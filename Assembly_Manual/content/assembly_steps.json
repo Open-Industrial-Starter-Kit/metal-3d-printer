@@ -1,7 +1,7 @@
 {
  "machine": "OISK Metal 3D Printer",
  "model_basename": "OISK_Metal_3D_Printer",
- "note": "Single source for the assembly manual. tools/build_content.py turns it into public/content/workbook.json, public/content/howto.json and the two placeholder GLB files. Step ids are sorted as text by the app, so keep the three-digit prefix.",
+ "note": "Single source for the assembly manual. tools/build_content.py turns it into public/content/workbook.json, public/content/howto.json and the placeholder wiring SVGs; tools/build_model.py builds the two GLB files from the STEP export. Step ids are sorted as text by the app, so keep the three-digit prefix.",
  "steps": [
   {
    "id": "011_Frame_Profiles",
@@ -241,10 +241,13 @@
     "Top plate 15 mm",
     "Top plate 10 mm",
     "Foam insulation",
-    "Chamber gaskets"
+    "Chamber gaskets",
+    "Screws ISO 7380 M6 (96 x)"
    ],
    "remarks": [
     "The panels are the laser guard as well as the gas envelope. 3 mm aluminium, rubber gaskets between panel and frame.",
+    "Every fastener on the housing is an ISO 7380 button head, M6 into slot 6 T-nuts, 12 mm for a 3 mm panel on a gasket. The low head is the point: nothing on the outside catches a sleeve, a gas line or a cable.",
+    "The CAD model has no holes in the panels, so the screws the manual shows sit on a pattern derived from the sheets themselves: round every outward face, 12 mm in from the edge, 220 mm apart. Treat that as the rule, not as positions - set each panel out on the frame members it actually lands on, and keep the pitch under 250 mm or the gasket will not seal between fixings.",
     "Every penetration has to be sealed or the chamber will not hold below 0.5 % oxygen."
    ]
   },
@@ -256,11 +259,12 @@
     "Hinge ZD-50-50-A",
     "Handle 179 mm",
     "Door seal",
-    "Butterfly bolts"
+    "Screws ISO 7380 M6"
    ],
    "remarks": [
     "Build the door on the bench with the window already in it.",
-    "The butterfly bolts clamp the seal - about eight of them around the frame."
+    "Hinge, handle and window frame all take ISO 7380 M6 button heads, the same as the panels.",
+    "The butterfly bolts are not fitted here. They thread into the door opening - see 08.4."
    ],
    "how_to": [
     "H2"
@@ -284,10 +288,13 @@
    "title": "Fit the door",
    "parts": [
     "Door sub-assembly",
-    "Hinge screws",
+    "Screws ISO 7380 M6",
+    "Butterfly bolts DIN 316 M6 (8 x)",
     "Door switch (to be fitted)"
    ],
    "remarks": [
+    "Eight butterfly bolts go into the door opening - three along the top, three along the bottom, two down the handle side - and clamp the door onto its seal. The hinge side gets none. Wing heads by design: the chamber opens and closes without a tool.",
+    "Tighten them in opposite pairs, the way a flange is tightened, or the seal pulls to one side and the chamber leaks at the far corner.",
     "A safety door switch to EN ISO 14119 belongs here, on both fiber interlock channels. It is not fitted on the prototype - see ce/CE-04 A06.",
     "Check the seal closes all round before the first purge."
    ]

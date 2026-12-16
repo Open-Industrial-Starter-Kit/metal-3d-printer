@@ -135,9 +135,22 @@ Dropped on purpose, 706,000 triangles in all:
 - a spare diode head the CAD parks outside the machine
 
 Not in the CAD at all, so listed in the step but greyed out and not clickable:
-every cable, lead, gasket, seal, T-nut and screw, the end stops, the gas
-fittings and everything the commissioning steps need. 76 of the manual's 133
-parts have geometry.
+every cable, lead, gasket, seal, T-nut, the end stops, the gas fittings and
+everything the commissioning steps need. 63 of the manual's 135 listed parts
+have geometry, drawn by 90 part nodes - a sub-assembly is mirrored into the
+step that fits it, so some geometry is named twice.
+
+Two of those 63 are not from the CAD at all. The CAD has no fasteners in it
+and **no fastener holes either** - neither the BREP faces cascadio can export
+nor a mesh scan of the whole Frame and Housing branch finds a hole in the
+M3-M12 range in any panel. So `tools/fasteners.py` builds the ISO 7380 button
+heads and the DIN 316 wing bolts from the standards' dimensions, and
+`add_fasteners` in `build_model.py` puts them on a pattern derived from the
+sheets: round every face that looks outwards, 12 mm in from the edge, at most
+220 mm apart, and only where the panel's own triangles say there is metal.
+That comes to 96 screws on the housing and 8 wing bolts round the door. It is
+indicative, the remarks on steps 08.1 and 08.4 say so, and the quantity in the
+parts list is checked against the number placed every build.
 
 Also worth knowing: **the board in the CAD is an older CNC laser PCB**, not
 Control Board V2. Step 09.2 shows the board outline, not this machine's board.

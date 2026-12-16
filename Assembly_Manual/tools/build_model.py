@@ -31,6 +31,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import fasteners  # noqa: E402
 import glb_cad  # noqa: E402
 from parts import split_qty  # noqa: E402
 
@@ -109,6 +110,122 @@ def classify(cad):
     return taken, context
 
 
+# ------------------------------------------------------------- fasteners
+# The housing is bolted together with ISO 7380 button heads and the door is
+# held shut with DIN 316 wing bolts, but the CAD has no fasteners and no holes
+# to hang them on - neither the BREP faces nor a mesh scan of the Frame and
+# Housing branch finds one in the M3..M12 range. So the pattern here is
+# derived, not read: round the edge of each sheet, on the face that looks
+# outwards, at the pitch the step's remarks state. It is indicative, and the
+# remarks on steps 08.1 and 08.4 say so.
+SCREW_INSET = 0.012          # m from the edge of the sheet
+SCREW_PITCH = 0.22           # m, a maximum - see face_screws
+HOUSING_HIDDEN = {(1, -1)}   # the underside: it sits on the foot rails
+
+
+def add_fasteners(taken, context):
+    """Put screws on the housing panels and wing bolts round the door."""
+    shell = [p for p in context.get("081_Chamber_Panels", [])
+             if (p[0].max(0) - p[0].min(0)).max() > 1.4]
+    panels = taken.get(("081_Chamber_Panels", "Aluminium panel 3 mm"), [])
+    inside = np.mean([(v.min(0) + v.max(0)) / 2.0 for v, _ in shell or panels], axis=0)
+
+    heads, covered = [], []
+    for verts, faces in panels:
+        # A 3 mm sheet has two big faces; the one looking away from the
+        # machine is the one you drive a screw into.
+        out = max(fasteners.outer_faces(verts, faces, min_area=0.02),
+                  key=lambda f: _outwardness(f, inside), default=None)
+        if out is None:
+            continue
+        covered.append(out[:3])
+        heads += fasteners.face_screws(verts, faces, *out,
+                                       inset=SCREW_INSET, pitch=SCREW_PITCH)
+    for verts, faces in shell:
+        for face in fasteners.outer_faces(verts, faces, skip=HOUSING_HIDDEN):
+            # The shell's own back and front flanges are under the aluminium
+            # panels, and the panel in front of them already carries the row.
+            if any(axis == face[0] and sign == face[1]
+                   and abs(plane - face[2]) < 0.02 for axis, sign, plane in covered):
+                continue
+            heads += fasteners.face_screws(verts, faces, *face,
+                                           inset=SCREW_INSET, pitch=SCREW_PITCH)
+
+    screws = fasteners.studded(heads, fasteners.button_head, size="M6", length=12.0)
+    if screws is not None:
+        taken[("081_Chamber_Panels", "Screws ISO 7380 M6")] = [screws]
+    bolts = door_bolts(taken)
+    mesh = fasteners.studded(bolts, fasteners.wing_screw, size="M6", length=14.0)
+    if mesh is not None:
+        taken[("084_Fit_The_Door", "Butterfly bolts DIN 316 M6")] = [mesh]
+    print(f"fasteners: {len(heads)} ISO 7380 M6 button heads on the housing, "
+          f"{len(bolts)} DIN 316 M6 wing bolts round the door")
+    check_count("081_Chamber_Panels", "Screws ISO 7380 M6", len(heads))
+    check_count("084_Fit_The_Door", "Butterfly bolts DIN 316 M6", len(bolts))
+
+
+def check_count(step, part, placed):
+    """The parts list states a quantity; the model has to show that many."""
+    for s in STEPS["steps"]:
+        if s["id"] != step:
+            continue
+        for entry in s["parts"]:
+            name, qty = split_qty(entry)
+            if name == part and qty != placed:
+                print(f"  {step}: the parts list says {qty} x '{part}', "
+                      f"the model places {placed} - fix content/assembly_steps.json")
+
+
+def _outwardness(face, inside):
+    """How far this face points away from the middle of the housing."""
+    axis, sign, plane, _ = face
+    return sign * (plane - inside[axis])
+
+
+def door_bolts(taken, inset=0.015, count_long=3, count_short=2):
+    """Wing bolts round the door opening, on every side but the hinges'.
+
+    Three across the top, three across the bottom and two down the handle
+    side: eight, as step 08.4 says. The hinge side gets none - the door turns
+    on it.
+    """
+    door = taken.get(("082_Prepare_The_Door", "Front door"), [])
+    hinges = taken.get(("082_Prepare_The_Door", "Hinge ZD-50-50-A"), [])
+    if not door:
+        return []
+    verts = np.vstack([v for v, _ in door])
+    lo, hi = verts.min(0), verts.max(0)
+    face = int(np.argmin(hi - lo))                 # the door's thickness
+    u, w = [i for i in range(3) if i != face]      # width, height
+    if hi[w] - lo[w] > hi[u] - lo[u]:
+        u, w = w, u
+    plane = hi[face]                               # the outside of the door
+    # The hinge side is wherever the hinge leaves are; the bolts stay off it.
+    if hinges:
+        pivot = np.mean([(v.min(0) + v.max(0))[u] / 2.0 for v, _ in hinges])
+    else:
+        pivot = hi[u]
+    far = lo[u] + inset if pivot > (lo[u] + hi[u]) / 2.0 else hi[u] - inset
+    near = hi[u] - inset if far < (lo[u] + hi[u]) / 2.0 else lo[u] + inset
+
+    def across(a, b, n):
+        return [a + (b - a) * (2 * i + 1) / (2 * n) for i in range(n)]
+
+    points = []
+    for edge in (lo[w] + inset, hi[w] - inset):
+        points += [(x, edge) for x in across(far, near, count_long)]
+    points += [(far, y) for y in across(lo[w] + inset, hi[w] - inset, count_short)]
+
+    out = []
+    direction = np.zeros(3)
+    direction[face] = 1.0
+    for x, y in points:
+        origin = np.empty(3)
+        origin[u], origin[w], origin[face] = x, y, plane
+        out.append((origin, direction))
+    return out
+
+
 def reject_strays(taken, context, reach=2.0):
     """Drop solids that sit metres away from the machine.
 
@@ -162,6 +279,7 @@ def check_names(taken):
 def build(cad_path):
     cad = glb_cad.CadGlb(cad_path)
     taken, context = classify(cad)
+    add_fasteners(taken, context)
     check_names(taken)
 
     # One origin for both files, so the in/out toggle does not jump.
