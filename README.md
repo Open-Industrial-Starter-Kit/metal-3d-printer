@@ -233,7 +233,7 @@ Files
 - **[Slicer Control App](slicer-control-app)** - desktop slicer and machine control app (PySide6 / Qt); *starting point copied from the Piccola CNC CAM app, port to this machine in progress*
 - **[Assembly Manual](Assembly_Manual)** - interactive step-by-step assembly manual in the browser, built on [Online Documentation](https://github.com/satshas/Online-Documentation) as the OLSK machines use it; *the 30 steps, parts and remarks are this machine's, and the 3D is the machine's own geometry, converted from the published STEP model*
 - **[PCB Schematic](pcb/MetalPrinter_V2_Schematic.pdf)** - Control Board V2, 9 sheets
-- **Machine Wiring Schematic** - *in preparation*
+- **Machine Wiring** - draft connection diagrams for the 230 V and 24 V sides, in the assembly manual's steps 10.1 and 10.2 ([101_Wiring_AC.svg](Assembly_Manual/public/101_Wiring_AC.svg), [102_Wiring_DC.svg](Assembly_Manual/public/102_Wiring_DC.svg)); the DC sheet draws the board to scale from its own STEP model. *Draft: what is fitted today, with the planned safety chain shown dashed*
 
 Status
 --

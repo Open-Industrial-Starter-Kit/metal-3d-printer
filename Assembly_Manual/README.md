@@ -8,7 +8,8 @@ InMachines - adapted to this machine.
 
 The 3D is the machine's own geometry, converted from the published STEP model
 and regrouped into the 30 assembly steps - see [The 3D model](#the-3d-model).
-The wiring schematics are still placeholders.
+The two wiring steps show drawn sheets instead of 3D, built around the control
+board's real connector layout - see [The wiring sheets](#the-wiring-sheets).
 
 ## Running it
 
@@ -42,7 +43,9 @@ python3 tools/build_content.py
 | --- | --- |
 | `public/content/workbook.json` | parts, remarks and how-to references, per step |
 | `public/content/howto.json` | the how-to texts |
-| `public/101_Wiring_AC.svg`, `public/102_Wiring_DC.svg` | placeholder schematics |
+
+The wiring sheets are built separately, by `tools/build_wiring.py`; see
+[The wiring sheets](#the-wiring-sheets).
 
 The 3D model is built separately, by `tools/build_model.py`; see
 [The 3D model](#the-3d-model).
@@ -186,6 +189,72 @@ content and highlighting matches a clicked name against the node's name.
 
 A wiring step needs no geometry in the model, only a step node and an SVG in
 `public/` named after the step id.
+
+## The wiring sheets
+
+Steps 10.1 and 10.2 show an SVG instead of the 3D view. `public/101_Wiring_AC.svg`
+and `public/102_Wiring_DC.svg` are connection diagrams - which cable runs from
+which terminal to which device, and what each conductor is for. The circuit
+itself stays in `../pcb/MetalPrinter_V2_Schematic.pdf`.
+
+```bash
+python3 tools/build_wiring.py        # draws both sheets
+```
+
+`tools/svgkit.py` is the drawing kit (boxes, orthogonal wires, cable tags, the
+manual's colours). `tools/build_wiring.py` lays out the two sheets. The app
+embeds them with `svg-pan-zoom`, so they can be denser than a fixed image:
+zoom in on the sheet to read a connector.
+
+### The board is drawn where its connectors really are
+
+The DC sheet draws Control Board V2 to scale, with every connector at its true
+position, so a lead leaves the same corner of the board on the sheet as it does
+on the bench. Those positions come from the board's own STEP model:
+
+```bash
+cd ../pcb/Step && unzip Metal_3D_Printer_PCB.step.zip
+pip install cascadio numpy
+python3 -c "import cascadio; cascadio.step_to_glb('Metal 3D Pronter PCB Step File20260220.step',
+    'pcb.glb', tol_linear=1.0, tol_angular=0.7)"
+cd ../../Assembly_Manual
+python3 tools/board_from_step.py "../pcb/Step/Metal 3D Pronter PCB Step File20260220.step" \
+    ../pcb/Step/pcb.glb content/board_v2.json
+```
+
+Two sources are needed because neither is enough on its own. The STEP carries
+the **reference designators** - J1, K4, U17 - as PRODUCT names, and each
+component's own `SHAPE_REPRESENTATION` holds the `AXIS2_PLACEMENT_3D` that puts
+it on the board. cascadio's GLB carries the **geometry** but renames every
+occurrence to a number, so it cannot say which body is J1. Designator and
+origin from the STEP, footprint from the GLB, matched by containment: 72
+designators and a 294 x 170 mm board. `content/board_v2.json` is committed, so
+the sheets rebuild without the 51 MB STEP.
+
+What each connector *does* is not in the STEP. That comes from the schematic
+sheets, read against the board's silkscreen in
+`../pcb/MetalPrinter_V2_IO_Annotated.png` and section 9 of
+`../pcb/MetalPrinter_V2_Documentation.md`, and is written out in the `PORTS`
+table in `build_wiring.py`.
+
+Worth knowing: the published STEP names **K1 to K4 only**. The galvo's +/-15 V
+relays K6 and K7 are on the board and in the schematic, but they are not
+designators in that 3D file, so the sheet names them in text rather than
+drawing them in place.
+
+### What the sheets say, and where it comes from
+
+| Sheet | Covers | Sources |
+| --- | --- | --- |
+| 10.1 AC | 230 V inlet, RCCB, B16 breakers, the E-stop and the mains relay, the 24 V supply, protective earth | the BOM's *Electrical cabinet* rows; `../ce/src/CE-02` H11, H15, SF1; CE-04 A05, A07 |
+| 10.2 DC | 24 V distribution, the board, drivers, end stops, sensors, and both laser configurations with the interlock chain | `../pcb/MetalPrinter_V2_Documentation.md`; schematic sheets 1-6; `../pcb/V2_ERRATA.md`; the BOM; CE-02 |
+
+Both sheets draw **what is fitted today**. Anything planned but not built -
+the door switch, the safety relay and contactors, the second mains circuit -
+is drawn dashed and labelled, and anything the sources do not settle says *to
+confirm* rather than guessing. Each sheet ends with a notes panel that states
+plainly what it is honest about: the single-channel E-stop, the one cartridge
+fuse, the jumpers that still bypass the door interlock.
 
 ## How-tos
 

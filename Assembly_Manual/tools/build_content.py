@@ -5,7 +5,8 @@ Reads content/assembly_steps.json and writes
 
     public/content/workbook.json     step parts, remarks and how-to references
     public/content/howto.json        the how-to texts
-    public/<wiring step>.svg         placeholder wiring schematics
+
+The wiring sheets are built separately, by tools/build_wiring.py.
 
 The two JSON files carry the same shape the Google Sheets API returns
 ({"values": [[...], ...]}), so the app's loaders are unchanged and a sheet URL
@@ -90,21 +91,9 @@ for hid, title, text in data["how_to"]:
     ht.append([hid, title, "", text])
 (PUB / "content" / "howto.json").write_text(json.dumps({"values": ht}, indent=1))
 
-# ----------------------------------------------------------------- wiring SVG
-SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">
-  <rect width="800" height="450" fill="#e9e9e9"/>
-  <text x="400" y="200" text-anchor="middle" font-family="Barlow, sans-serif"
-        font-size="26" fill="#31455b">{title}</text>
-  <text x="400" y="240" text-anchor="middle" font-family="Barlow, sans-serif"
-        font-size="16" fill="#777">Placeholder. The machine wiring schematic is in preparation</text>
-  <text x="400" y="266" text-anchor="middle" font-family="Barlow, sans-serif"
-        font-size="16" fill="#777">(see the repository README, Files).</text>
-</svg>
-"""
-for sid in data["wiring_steps"]:
-    title = next(s["title"] for s in steps if s["id"] == sid)
-    (PUB / f"{sid}.svg").write_text(SVG.format(title=title))
-    print(f"{sid}.svg written")
+# The wiring sheets used to be written here as placeholders. They are real
+# drawings now, built by tools/build_wiring.py out of content/board_v2.json -
+# see README.md, 'The wiring sheets'. This script must not overwrite them.
 
 print(f"workbook.json: {len(values)} rows for {len(steps)} steps")
 print(f"howto.json:    {len(ht) - 1} how-tos")
