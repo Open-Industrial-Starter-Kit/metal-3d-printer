@@ -16,6 +16,7 @@ import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUti
 import { MemoizedModelAux } from "./ModelAux.jsx";
 import useInterface from "/stores/useInterface"
 import { invalidate } from "@react-three/fiber";
+import axios from "axios";
 
 
 //Added for EdgesGeometry attempt
@@ -36,6 +37,25 @@ extend({ OutlineEffect })
 const stepsNames = []
 //Array of names for navigation menu
 const stepsNamesNavi = []
+
+//Parts per step, read from the workbook - column 1 (B) opens a step, column 3
+//(D) is the count and column 4 (E) the part name. The list has to come from
+//the workbook and not from the model: the CAD has geometry for most of the
+//machine but none for a cable, a gasket or a bag of T-nuts, and a step's parts
+//list is what the step needs, not a report of what somebody modelled.
+const stepParts = {}
+axios.get('./content/workbook.json').then(response => {
+    let current = null
+    for (const row of response.data.values) {
+        if (row[1] && row[1] !== 'Step id' && row[1] !== 'END') {
+            current = row[1]
+            stepParts[current] = []
+        }
+        if (current && row[4]) {
+            stepParts[current].push([row[3] || '1', row[4]])
+        }
+    }
+})
 
 export default function Model({ modelIn, modelOut, modelInCopy, modelInCopy2, modelOutCopy }) {
 
@@ -86,7 +106,11 @@ export default function Model({ modelIn, modelOut, modelInCopy, modelInCopy2, mo
     //OISK Metal 3D Printer - steps grouping.
     //Keep these in step with content/assembly_steps.json, which is the single
     //source for the step ids, the parts, the remarks and the placeholder models.
-    const exceptionArray = [ //shown alone
+    const exceptionArray = [ //shown alone, and left out of the running build
+        //The panels close the machine. Carried forward they would hide the
+        //cabinet, the board, the drivers, the sensors and every commissioning
+        //step inside a white box, so they are shown on their own step only.
+        "081_Chamber_Panels"
     ]
     const preparingStepArray = [ //shown grouped: sub-assemblies built on the bench
         [
@@ -371,25 +395,30 @@ export default function Model({ modelIn, modelOut, modelInCopy, modelInCopy2, mo
         }
         setProperties({ partsNames: partsCount, titleName: stepTitle }) */
 
-        //Alternative 2 - traverses only the currentStepObject
+        //Alternative 2 - the list comes from the workbook, the model only says
+        //which of those parts it has geometry for
         if (currentStepObject) {
 
+            //every part name the model carries for this step, so the parts
+            //list knows which entries can be clicked and highlighted
             for (let i = 0; i < currentStepObject.children.length; i++) {
                 currentStepObject.children[i].traverse((children) => {
-                    //finds the name of the parts in the current step
-                    if (children.isGroup && children.userData.name != undefined) {
+                    if (children.userData.name != undefined) {
                         partsNamesArray.push(children.userData.name)
                     }
-                    //unifies repeated names
-                    uniqueNames = [...new Set(partsNamesArray)]
-                    //counts repeated names in the array
-                    partsCount = uniqueNames.map(value => [partsNamesArray.filter(str => str === value).length, value])
-
                 })
             }
+            uniqueNames = [...new Set(partsNamesArray)]
+
+            partsCount = stepParts[currentStepObject.name] || []
+            //a step the workbook has no parts for falls back to the model
+            if (partsCount.length === 0) {
+                partsCount = uniqueNames.map(value => [partsNamesArray.filter(str => str === value).length, value])
+            }
+
             //finds the name of the step title in the current step
             const stepTitle = currentStepObject.userData.name
-            setProperties({ partsNames: partsCount, titleName: stepTitle })
+            setProperties({ partsNames: partsCount, titleName: stepTitle, modelled: uniqueNames })
         }
 
 

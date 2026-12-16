@@ -231,7 +231,7 @@ Files
 - **[PCB BOM](pcb/BOM/MetalPrinterV2_BOM_2026-06-15.xlsx)** - Control Board V2, 142 line items
 - **[Firmware](firmware)** - firmware architecture of the three RP2350B CPUs; source code *in preparation*
 - **[Slicer Control App](slicer-control-app)** - desktop slicer and machine control app (PySide6 / Qt); *starting point copied from the Piccola CNC CAM app, port to this machine in progress*
-- **[Assembly Manual](Assembly_Manual)** - interactive step-by-step assembly manual in the browser, built on [Online Documentation](https://github.com/satshas/Online-Documentation) as the OLSK machines use it; *the 29 steps, parts and remarks are this machine's, the 3D content is still a placeholder pending the CAD export*
+- **[Assembly Manual](Assembly_Manual)** - interactive step-by-step assembly manual in the browser, built on [Online Documentation](https://github.com/satshas/Online-Documentation) as the OLSK machines use it; *the 29 steps, parts and remarks are this machine's, and the 3D is the machine's own geometry, converted from the published STEP model*
 - **[PCB Schematic](pcb/MetalPrinter_V2_Schematic.pdf)** - Control Board V2, 9 sheets
 - **Machine Wiring Schematic** - *in preparation*
 

@@ -1,0 +1,972 @@
+{
+  "note": [
+    "How the CAD model is cut up into the manual's steps.",
+    "",
+    "Every mesh node of the STEP export is split into its connected solids",
+    "(tools/glb_cad.py), then each solid is tested against 'rules' in order and",
+    "the first match wins. 'path' is an fnmatch glob over the CAD name chain;",
+    "'dims' are millimetre ranges tested against the solid's bounding box with",
+    "its three sides sorted small to large, so a rule does not depend on how the",
+    "part happens to sit in the assembly. 'limit' caps how many solids one rule",
+    "takes. A rule with 'part' names a part of that step and becomes an entry in",
+    "the parts list; a rule with only 'step' is context geometry that is drawn",
+    "but not listed. 'drop' discards.",
+    "",
+    "Solids that match nothing fall through to 'fallback', which routes a whole",
+    "CAD branch to one step. build_model.py prints whatever is still unmatched.",
+    "",
+    "'reuse' mirrors another step's nodes into a step that installs what those",
+    "steps prepared. The mirrored node points at a mesh already in the file, so",
+    "it costs one node and no geometry."
+  ],
+  "rules": [
+    {
+      "why": "the control board, without the 247 modelled passives",
+      "path": "* / 3D_PCB_* / Board:1",
+      "step": "092_Control_Board",
+      "part": "Metal 3D Printer Control Board V2"
+    },
+    {
+      "why": "every other body on the board is an 0402/0805 passive or a connector",
+      "path": "* / 3D_PCB_* / * / *",
+      "drop": true
+    },
+    {
+      "why": "a second diode head is parked outside the machine in the CAD",
+      "path": "LT-K60 v7:2*",
+      "drop": true
+    },
+    {
+      "why": "cable drag chains - 176k triangles of chain link, and the wiring steps are drawn as schematics",
+      "path": "Electrics and Electronics:1 / =>*",
+      "dims": [
+        [
+          40,
+          60
+        ],
+        [
+          45,
+          55
+        ],
+        [
+          600,
+          1000
+        ]
+      ],
+      "drop": true
+    },
+    {
+      "why": "six closed-loop drivers, isolated solids on the back plate",
+      "path": "Electrics and Electronics:1 / =>*",
+      "dims": [
+        [
+          20,
+          32
+        ],
+        [
+          70,
+          90
+        ],
+        [
+          105,
+          125
+        ]
+      ],
+      "step": "093_Stepper_Drivers",
+      "part": "CL57T closed-loop driver"
+    },
+    {
+      "path": "Electrics and Electronics:1 / =>*",
+      "dims": [
+        [
+          5,
+          12
+        ],
+        [
+          25,
+          45
+        ],
+        [
+          300,
+          600
+        ]
+      ],
+      "step": "091_Electrical_Cabinet",
+      "part": "DIN rail"
+    },
+    {
+      "path": "Electrics and Electronics:1 / NDR 240-24*",
+      "step": "091_Electrical_Cabinet",
+      "part": "Power supply NDR-240-24"
+    },
+    {
+      "path": "Electrics and Electronics:1 / HDR 15-24*",
+      "step": "091_Electrical_Cabinet",
+      "part": "Power supply HDR-15-24"
+    },
+    {
+      "path": "Electrics and Electronics:1 / Eltako R12-200*",
+      "step": "091_Electrical_Cabinet",
+      "part": "Mains relay Eltako R12-200"
+    },
+    {
+      "path": "Electrics and Electronics:1 / Differential G_I202*",
+      "step": "091_Electrical_Cabinet",
+      "part": "RCCB 5SV3312-6, 30 mA"
+    },
+    {
+      "path": "Electrics and Electronics:1 / SEN0465*",
+      "step": "112_Sensors",
+      "part": "Oxygen sensor SEN0465"
+    },
+    {
+      "path": "Electrics and Electronics:1 / ME45101V1*",
+      "step": "091_Electrical_Cabinet"
+    },
+    {
+      "why": "frame extrusions that stand free of the welded cage",
+      "path": "Frame:1 / =>*",
+      "dims": [
+        [
+          28,
+          32
+        ],
+        [
+          28,
+          32
+        ],
+        [
+          40,
+          1600
+        ]
+      ],
+      "step": "011_Frame_Profiles",
+      "part": "Aluminium profile 30 x 30, slot 6"
+    },
+    {
+      "path": "Frame:1 / 3030 Profil Nut 6*",
+      "step": "011_Frame_Profiles",
+      "part": "Aluminium profile 30 x 30, slot 6"
+    },
+    {
+      "why": "30 x 30 corner gussets, 57 x 57 over the diagonal",
+      "path": "Frame:1 / =>*",
+      "dims": [
+        [
+          24,
+          31
+        ],
+        [
+          50,
+          60
+        ],
+        [
+          50,
+          60
+        ]
+      ],
+      "step": "011_Frame_Profiles",
+      "part": "Corner brackets"
+    },
+    {
+      "path": "Frame:1 / =>*",
+      "dims": [
+        [
+          24,
+          31
+        ],
+        [
+          24,
+          31
+        ],
+        [
+          24,
+          31
+        ]
+      ],
+      "step": "011_Frame_Profiles",
+      "part": "Corner brackets"
+    },
+    {
+      "path": "Frame:1 / Printing Area Plate*",
+      "step": "012_Printing_Area_Plate",
+      "part": "Printing Area Plate"
+    },
+    {
+      "path": "Frame:1 / Printing Area Roof*",
+      "step": "012_Printing_Area_Plate",
+      "part": "Printing Area Roof"
+    },
+    {
+      "path": "Frame:1 / Galvo Plate*",
+      "step": "071_Prepare_Galvo_Mount",
+      "part": "Galvo Plate 20 mm"
+    },
+    {
+      "path": "Frame:1 / Galvo side bracket left*",
+      "step": "071_Prepare_Galvo_Mount",
+      "part": "Galvo side bracket left 20 mm"
+    },
+    {
+      "path": "Frame:1 / Galvo side bracket right*",
+      "step": "071_Prepare_Galvo_Mount",
+      "part": "Galvo side bracket right 20 mm"
+    },
+    {
+      "path": "Frame:1 / QCS Plate Connector Holder*",
+      "step": "071_Prepare_Galvo_Mount",
+      "part": "QCS Plate Connector Holder 20 mm"
+    },
+    {
+      "path": "Frame:1 / Expander Spacer 12*",
+      "step": "072_Prepare_Scan_Head_Optics",
+      "part": "Expander Spacer 12"
+    },
+    {
+      "path": "Frame:1 / Expander Spacer 14*",
+      "step": "072_Prepare_Scan_Head_Optics",
+      "part": "Expander Spacer 14"
+    },
+    {
+      "why": "the 3 mm chamber panels",
+      "path": "Housing:1 / =>*",
+      "dims": [
+        [
+          2,
+          5
+        ],
+        [
+          150,
+          950
+        ],
+        [
+          600,
+          950
+        ]
+      ],
+      "step": "081_Chamber_Panels",
+      "part": "Aluminium panel 3 mm"
+    },
+    {
+      "why": "the 1 mm insulation skins behind the panels, in the root remainder",
+      "path": "=>*",
+      "dims": [
+        [
+          0,
+          2
+        ],
+        [
+          150,
+          950
+        ],
+        [
+          700,
+          950
+        ]
+      ],
+      "step": "081_Chamber_Panels",
+      "part": "Foam insulation"
+    },
+    {
+      "path": "Housing:1 / Front Door*",
+      "step": "082_Prepare_The_Door",
+      "part": "Front door"
+    },
+    {
+      "path": "Housing:1 / Handle 179mm*",
+      "step": "082_Prepare_The_Door",
+      "part": "Handle 179 mm"
+    },
+    {
+      "path": "Housing:1 / 237-ZD-50-50-A*",
+      "step": "082_Prepare_The_Door",
+      "part": "Hinge ZD-50-50-A"
+    },
+    {
+      "path": "Housing:1 / Window*",
+      "step": "083_Prepare_The_Window",
+      "part": "Laser safety window LS14 DBY"
+    },
+    {
+      "why": "SFU1204 ball screw, thread modelled",
+      "path": "Printing Z:1 / =>*",
+      "dims": [
+        [
+          40,
+          50
+        ],
+        [
+          40,
+          50
+        ],
+        [
+          240,
+          280
+        ]
+      ],
+      "step": "031_Z_Drive_Build_Piston",
+      "part": "SFU1204 ball screw"
+    },
+    {
+      "path": "Printing Z:1 / =>*",
+      "dims": [
+        [
+          50,
+          62
+        ],
+        [
+          65,
+          78
+        ],
+        [
+          90,
+          108
+        ]
+      ],
+      "step": "031_Z_Drive_Build_Piston",
+      "part": "NEMA 24 closed-loop motor"
+    },
+    {
+      "path": "Printing Z:1 / =>*",
+      "dims": [
+        [
+          15,
+          25
+        ],
+        [
+          20,
+          28
+        ],
+        [
+          20,
+          40
+        ]
+      ],
+      "step": "031_Z_Drive_Build_Piston",
+      "part": "Pulleys and belt"
+    },
+    {
+      "path": "Printing Z:1 / Printing Piston*",
+      "step": "021_Build_Cylinder",
+      "part": "Printing piston"
+    },
+    {
+      "path": "Printing Cylinder:1 / LMH16UU*",
+      "step": "031_Z_Drive_Build_Piston",
+      "part": "LMH16UU bearing"
+    },
+    {
+      "path": "Printing Cylinder:1 / =>*",
+      "dims": [
+        [
+          110,
+          135
+        ],
+        [
+          130,
+          150
+        ],
+        [
+          138,
+          155
+        ]
+      ],
+      "step": "021_Build_Cylinder",
+      "part": "Aluminium cylinder"
+    },
+    {
+      "path": "Printing Cylinder:1 / =>*",
+      "dims": [
+        [
+          8,
+          16
+        ],
+        [
+          115,
+          130
+        ],
+        [
+          115,
+          130
+        ]
+      ],
+      "step": "021_Build_Cylinder",
+      "part": "PTFE insert"
+    },
+    {
+      "path": "Printing Cylinder:1 / =>*",
+      "dims": [
+        [
+          2,
+          8
+        ],
+        [
+          95,
+          110
+        ],
+        [
+          95,
+          110
+        ]
+      ],
+      "step": "021_Build_Cylinder",
+      "part": "Build plate, 96 mm diameter"
+    },
+    {
+      "path": "Reserve Z:1 / =>*",
+      "dims": [
+        [
+          40,
+          50
+        ],
+        [
+          40,
+          50
+        ],
+        [
+          240,
+          280
+        ]
+      ],
+      "step": "032_A_Drive_Reserve_Piston",
+      "part": "SFU1204 ball screw"
+    },
+    {
+      "path": "Reserve Z:1 / =>*",
+      "dims": [
+        [
+          50,
+          62
+        ],
+        [
+          65,
+          78
+        ],
+        [
+          90,
+          108
+        ]
+      ],
+      "step": "032_A_Drive_Reserve_Piston",
+      "part": "NEMA 24 closed-loop motor"
+    },
+    {
+      "path": "Reserve Z:1 / =>*",
+      "dims": [
+        [
+          15,
+          25
+        ],
+        [
+          20,
+          28
+        ],
+        [
+          20,
+          40
+        ]
+      ],
+      "step": "032_A_Drive_Reserve_Piston",
+      "part": "Pulleys and belt"
+    },
+    {
+      "path": "Reserve Z:1 / Printing Piston*",
+      "step": "022_Reserve_Cylinder",
+      "part": "Reservoir piston"
+    },
+    {
+      "path": "Reserve Cylinder:1 / LMH16UU*",
+      "step": "032_A_Drive_Reserve_Piston",
+      "part": "LMH16UU bearing"
+    },
+    {
+      "path": "Reserve Cylinder:1 / =>*",
+      "dims": [
+        [
+          110,
+          135
+        ],
+        [
+          130,
+          150
+        ],
+        [
+          138,
+          155
+        ]
+      ],
+      "step": "022_Reserve_Cylinder",
+      "part": "Aluminium cylinder"
+    },
+    {
+      "path": "Reserve Cylinder:1 / =>*",
+      "dims": [
+        [
+          8,
+          16
+        ],
+        [
+          115,
+          130
+        ],
+        [
+          115,
+          130
+        ]
+      ],
+      "step": "022_Reserve_Cylinder",
+      "part": "PTFE insert"
+    },
+    {
+      "why": "two closed-loop motors drive the Y gantry",
+      "path": "Y Axis:1",
+      "dims": [
+        [
+          50,
+          65
+        ],
+        [
+          62,
+          76
+        ],
+        [
+          112,
+          132
+        ]
+      ],
+      "step": "041_Y_Axis",
+      "part": "Stepper motor"
+    },
+    {
+      "path": "Y Axis:1",
+      "dims": [
+        [
+          7,
+          11
+        ],
+        [
+          20,
+          55
+        ],
+        [
+          300,
+          700
+        ]
+      ],
+      "step": "041_Y_Axis",
+      "part": "MGN12 linear guide"
+    },
+    {
+      "path": "Y Axis:1",
+      "dims": [
+        [
+          6,
+          14
+        ],
+        [
+          8,
+          16
+        ],
+        [
+          250,
+          600
+        ]
+      ],
+      "step": "041_Y_Axis",
+      "part": "Pulleys and belt"
+    },
+    {
+      "path": "Y Axis:1",
+      "dims": [
+        [
+          18,
+          26
+        ],
+        [
+          20,
+          50
+        ],
+        [
+          20,
+          70
+        ]
+      ],
+      "step": "041_Y_Axis",
+      "part": "Pulleys and belt"
+    },
+    {
+      "path": "Y Axis:1",
+      "dims": [
+        [
+          28,
+          34
+        ],
+        [
+          55,
+          65
+        ],
+        [
+          340,
+          420
+        ]
+      ],
+      "step": "041_Y_Axis",
+      "part": "Y axis beam"
+    },
+    {
+      "path": "X Axis:1",
+      "dims": [
+        [
+          50,
+          62
+        ],
+        [
+          65,
+          78
+        ],
+        [
+          90,
+          108
+        ]
+      ],
+      "step": "042_X_Axis",
+      "part": "Stepper motor"
+    },
+    {
+      "path": "X Axis:1",
+      "dims": [
+        [
+          7,
+          11
+        ],
+        [
+          20,
+          55
+        ],
+        [
+          300,
+          700
+        ]
+      ],
+      "step": "042_X_Axis",
+      "part": "MGN12 linear guide"
+    },
+    {
+      "path": "X Axis:1",
+      "dims": [
+        [
+          8,
+          14
+        ],
+        [
+          20,
+          32
+        ],
+        [
+          45,
+          65
+        ]
+      ],
+      "step": "042_X_Axis",
+      "part": "MGN12 carriage"
+    },
+    {
+      "path": "X Axis:1",
+      "dims": [
+        [
+          6,
+          14
+        ],
+        [
+          8,
+          16
+        ],
+        [
+          450,
+          650
+        ]
+      ],
+      "step": "042_X_Axis",
+      "part": "Belt"
+    },
+    {
+      "path": "X Axis:1",
+      "dims": [
+        [
+          16,
+          26
+        ],
+        [
+          16,
+          50
+        ],
+        [
+          20,
+          50
+        ]
+      ],
+      "step": "042_X_Axis",
+      "part": "Belt"
+    },
+    {
+      "path": "Laser:1 / Diode Head:1 / X Tensioner Fixed*",
+      "step": "042_X_Axis",
+      "part": "X Tensioner Fixed"
+    },
+    {
+      "path": "Laser:1 / Diode Head:1 / X Tensioner Mobile*",
+      "step": "042_X_Axis",
+      "part": "X Tensioner Mobile"
+    },
+    {
+      "path": "Recoater:1",
+      "dims": [
+        [
+          38,
+          48
+        ],
+        [
+          45,
+          58
+        ],
+        [
+          95,
+          115
+        ]
+      ],
+      "step": "051_Recoater_B_Axis",
+      "part": "Stepper motor"
+    },
+    {
+      "path": "Recoater:1",
+      "dims": [
+        [
+          7,
+          11
+        ],
+        [
+          20,
+          32
+        ],
+        [
+          600,
+          700
+        ]
+      ],
+      "step": "051_Recoater_B_Axis",
+      "part": "MGN12 linear guide"
+    },
+    {
+      "path": "Recoater:1",
+      "dims": [
+        [
+          8,
+          14
+        ],
+        [
+          20,
+          32
+        ],
+        [
+          45,
+          65
+        ]
+      ],
+      "step": "051_Recoater_B_Axis",
+      "part": "MGN12 linear guide"
+    },
+    {
+      "path": "Recoater:1",
+      "dims": [
+        [
+          6,
+          14
+        ],
+        [
+          8,
+          16
+        ],
+        [
+          450,
+          600
+        ]
+      ],
+      "step": "051_Recoater_B_Axis",
+      "part": "Belt"
+    },
+    {
+      "path": "Recoater:1",
+      "dims": [
+        [
+          16,
+          26
+        ],
+        [
+          16,
+          50
+        ],
+        [
+          20,
+          50
+        ]
+      ],
+      "step": "051_Recoater_B_Axis",
+      "part": "Belt"
+    },
+    {
+      "path": "Recoater:1",
+      "dims": [
+        [
+          28,
+          32
+        ],
+        [
+          28,
+          32
+        ],
+        [
+          300,
+          700
+        ]
+      ],
+      "step": "051_Recoater_B_Axis",
+      "part": "Recoater carriage"
+    },
+    {
+      "path": "Laser:1 / Diode Head:1 / LT-K60*",
+      "step": "061_Diode_Laser_Head",
+      "part": "LASER TREE K60 module"
+    },
+    {
+      "path": "Laser:1 / Diode Head:1 / =>*",
+      "dims": [
+        [
+          8,
+          16
+        ],
+        [
+          40,
+          55
+        ],
+        [
+          70,
+          90
+        ]
+      ],
+      "step": "061_Diode_Laser_Head",
+      "part": "Fan duct"
+    },
+    {
+      "path": "Laser:1 / Diode Head:1 / =>*",
+      "dims": [
+        [
+          2,
+          8
+        ],
+        [
+          75,
+          95
+        ],
+        [
+          95,
+          115
+        ]
+      ],
+      "step": "061_Diode_Laser_Head",
+      "part": "Laser head mount"
+    },
+    {
+      "path": "Laser:1 / Scan Head:1 / innoSCAN*",
+      "step": "072_Prepare_Scan_Head_Optics",
+      "part": "innoSCAN II-20 scan head"
+    },
+    {
+      "path": "Laser:1 / Scan Head:1 / =>*",
+      "dims": [
+        [
+          115,
+          140
+        ],
+        [
+          130,
+          150
+        ],
+        [
+          165,
+          190
+        ]
+      ],
+      "step": "072_Prepare_Scan_Head_Optics",
+      "part": "F-theta lens SH-1064-175-254-12-FS"
+    },
+    {
+      "path": "Laser:1 / Scan Head:1 / =>*",
+      "dims": [
+        [
+          12,
+          22
+        ],
+        [
+          28,
+          40
+        ],
+        [
+          50,
+          68
+        ]
+      ],
+      "step": "072_Prepare_Scan_Head_Optics",
+      "part": "Beam expander SHK-1064-2"
+    },
+    {
+      "path": "Laser:1 / =>*",
+      "dims": [
+        [
+          48,
+          60
+        ],
+        [
+          78,
+          90
+        ],
+        [
+          78,
+          90
+        ]
+      ],
+      "step": "072_Prepare_Scan_Head_Optics",
+      "part": "QCS output head"
+    },
+    {
+      "path": "Laser:1 / Scan Head:1 / DB25 cable connector*",
+      "step": "073_Fit_The_Scan_Head",
+      "part": "XY2-100 adapter cable"
+    }
+  ],
+  "fallback": {
+    "Frame:1 / *": "011_Frame_Profiles",
+    "Housing:1 / *": "081_Chamber_Panels",
+    "Printing Cylinder:1 / *": "021_Build_Cylinder",
+    "Reserve Cylinder:1 / *": "022_Reserve_Cylinder",
+    "Printing Z:1 / *": "031_Z_Drive_Build_Piston",
+    "Reserve Z:1 / *": "032_A_Drive_Reserve_Piston",
+    "Y Axis:1": "041_Y_Axis",
+    "X Axis:1": "042_X_Axis",
+    "Recoater:1": "051_Recoater_B_Axis",
+    "Laser:1 / Diode Head:1 / *": "061_Diode_Laser_Head",
+    "Laser:1 / Scan Head:1 / *": "073_Fit_The_Scan_Head",
+    "Laser:1 / *": "073_Fit_The_Scan_Head",
+    "Electrics and Electronics:1 / *": "091_Electrical_Cabinet",
+    "=>*": "081_Chamber_Panels"
+  },
+  "reuse": {
+    "073_Fit_The_Scan_Head": [
+      "071_Prepare_Galvo_Mount",
+      "072_Prepare_Scan_Head_Optics"
+    ],
+    "084_Fit_The_Door": [
+      "082_Prepare_The_Door",
+      "083_Prepare_The_Window"
+    ]
+  }
+}

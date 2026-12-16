@@ -91,7 +91,15 @@ export default function PartsList() {
             <ul>
                 {modelProperties ? modelProperties.partsNames.map(([number, name], index) =>
                     <li key={index}>
-                        {name === selectedName ?
+                        {modelProperties.modelled && !modelProperties.modelled.includes(name) ?
+                            //the manual lists this part but the CAD model has no
+                            //body for it - a cable, a gasket, a bag of screws.
+                            //Shown, so the step's list is complete; not a button,
+                            //because there is nothing to highlight.
+                            <p className='partsUnmodelled' title='not separately modelled in the CAD'
+                                style={{ paddingBottom: 10, color: '#8a8a8a' }}>
+                                <b> {number}x</b>  {name}</p> :
+                            name === selectedName ?
                             <button
                                 id={`${name}`}
                                 style={{ backgroundColor: '#669999', color: '#ffffff' }}

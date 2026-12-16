@@ -6,12 +6,9 @@ Same system as the OLSK Small Laser's manual - React, Vite and three.js, from
 **[Online Documentation](https://github.com/satshas/Online-Documentation)** by
 InMachines - adapted to this machine.
 
-> **The 3D content is a placeholder.** The 29 steps, their 130 parts, the
-> remarks and the how-tos are this machine's and are complete enough to follow.
-> What is not this machine's is the geometry: `public/*_All_In.glb` and
-> `*_All_Out.glb` are boxes, one per part, named and grouped exactly as the app
-> expects. They make the manual run and show what the CAD export has to deliver.
-> See [The 3D model contract](#the-3d-model-contract).
+The 3D is the machine's own geometry, converted from the published STEP model
+and regrouped into the 29 assembly steps - see [The 3D model](#the-3d-model).
+The wiring schematics are still placeholders.
 
 ## Running it
 
@@ -43,11 +40,12 @@ python3 tools/build_content.py
 
 | It writes | What it is |
 | --- | --- |
-| `public/content/workbook.json` | remarks and how-to references, per step |
+| `public/content/workbook.json` | parts, remarks and how-to references, per step |
 | `public/content/howto.json` | the how-to texts |
-| `public/OISK_Metal_3D_Printer_All_In.glb` | placeholder model, assembled |
-| `public/OISK_Metal_3D_Printer_All_Out.glb` | placeholder model, exploded |
 | `public/101_Wiring_AC.svg`, `public/102_Wiring_DC.svg` | placeholder schematics |
+
+The 3D model is built separately, by `tools/build_model.py`; see
+[The 3D model](#the-3d-model).
 
 Edit the JSON, run the script, reload. The generated files are tracked so the
 manual runs without Python installed.
@@ -58,51 +56,108 @@ with it by hand - `src/Components/Model.jsx` holds them at the top:
 - `preparingStepArray` - groups of steps shown together, for sub-assemblies
   built on the bench before they go on the machine
 - `wiringStepArray` - steps that show an SVG schematic in place of the 3D view
+- `exceptionArray` - steps shown on their own and left out of the running build.
+  `081_Chamber_Panels` is in it: carried forward, the panels would hide the
+  cabinet, the board, the drivers and every commissioning step inside a box.
 
-## The 3D model contract
+## The 3D model
+
+`public/OISK_Metal_3D_Printer_All_In.glb` and `..._All_Out.glb` are the machine
+itself, converted from `cad/Step/OISK Metal 3D Printer.step` and regrouped into
+the 29 assembly steps. 817,000 triangles, about 10 MB each.
+
+### Rebuilding it
+
+```bash
+cd cad/Step && cat "OISK Metal 3D Printer.step.zip."* > step.zip && unzip step.zip
+pip install cascadio scipy numpy                       # OpenCASCADE + the splitter
+python3 -c "import cascadio; cascadio.step_to_glb(
+    'OISK Metal 3D Printer.step', 'machine.glb',
+    tol_linear=1.2, tol_angular=0.7, merge_primitives=True)"
+cd ../../Assembly_Manual && python3 tools/build_model.py ../cad/Step/machine.glb
+```
+
+The tessellation takes about 80 s and the regrouping about 40 s. `tol_linear`
+is the knob: 0.4 mm gives 2.0 M triangles and a 50 MB file, 1.2 mm gives what
+is published here. Both GLB files are tracked, so none of this is needed to run
+the manual.
+
+### How the regrouping works
+
+The CAD is organised by sub-assembly and the manual by assembly step, and the
+two do not line up. Worse, the STEP export welds each sub-assembly into one
+unnamed mesh - `Frame` arrives as a single blob called `=>[0:1:1:660]`.
+
+`tools/glb_cad.py` splits every mesh into its **connected solids**. Solids in a
+STEP assembly never share a vertex, so edge connectivity recovers them exactly:
+that blob comes apart into 93 pieces - 30 x 30 extrusions, 28 corner gussets at
+57 x 57, the panels. `Electrics and Electronics` comes apart into the six
+CL57T drivers at 26 x 81 x 116, two DIN rails, the back plate and seven cable
+drag chains.
+
+`content/model_map.json` then says where each solid goes. A rule matches on the
+CAD name path and, where the name is gone, on the bounding box in millimetres
+with its sides sorted small to large - so a rule does not depend on how a part
+happens to sit in the assembly:
+
+```json
+{"why": "six closed-loop drivers, isolated solids on the back plate",
+ "path": "Electrics and Electronics:1 / =>*", "dims": [[20,32],[70,90],[105,125]],
+ "step": "093_Stepper_Drivers", "part": "CL57T closed-loop driver"}
+```
+
+`build_model.py` reports every rule that matched nothing, every solid with
+nowhere to go, and every part name that is not in that step's list in
+`content/assembly_steps.json` - a part named here but not listed there is a
+part nobody can click.
+
+### What is in the model and what is not
+
+Dropped on purpose, 706,000 triangles in all:
+
+- the 247 modelled passives on the PCB - the board itself is kept
+- the seven cable drag chains, 176,000 triangles of chain link
+- a spare diode head the CAD parks outside the machine
+
+Not in the CAD at all, so listed in the step but greyed out and not clickable:
+every cable, lead, gasket, seal, T-nut and screw, the end stops, the gas
+fittings and everything the commissioning steps need. 76 of the manual's 130
+parts have geometry.
+
+Also worth knowing: **the board in the CAD is an older CNC laser PCB**, not
+Control Board V2. Step 09.2 shows the board outline, not this machine's board.
+
+### The contract the app expects
 
 The app does not hold a list of steps. **It reads them out of the GLB**, so the
 export is the data. Four rules, all of them load-bearing:
 
-1. **One empty node per step, as a child of the scene.** No mesh on it. Its
-   `name` is the step id, its `extras.name` is the title shown in the interface.
-   In three.js an empty node loads as an `Object3D`, and that is exactly how the
-   app tells a step from a part - so a step must never carry geometry itself.
+1. **One node per step, as a child of the scene, with no mesh on it.** Its
+   `name` is the step id, its `extras.name` is the title shown in the
+   interface. In three.js a node with no mesh loads as an `Object3D`, and that
+   is exactly how the app tells a step from a part - so a step must never carry
+   geometry itself. A step with no geometry of its own still gets a node, or it
+   vanishes from the navigation menu.
 
 2. **Step ids are sorted as text.** `011_Frame_Profiles`, `012_...`, `021_...`:
    keep the three-digit prefix and the leading zero or the order breaks.
 
 3. **Parts are the children of a step node, and each has to load as a `Group`.**
-   three.js makes a `Group` when a node's mesh has more than one primitive - two
-   materials on the body, or the body plus its edge curves. A part that exports
-   as a single primitive loads as a `Mesh` and the parts list will not show it.
-   The part's `extras.name` is the name in the list.
+   three.js makes a `Group` when a node's mesh has more than one primitive, so
+   `GlbWriter.add_mesh(..., min_primitives=2)` splits a part's triangles in two.
+   A part that exports as a single primitive loads as a `Mesh`, which is how the
+   unnamed context geometry of a step is written - drawn, but not a part.
 
 4. **Two files, same names in both.** `_All_In.glb` has the parts where they
-   belong, `_All_Out.glb` has them exploded; the in/out button swaps between
-   them and matches parts up by name.
+   belong, `_All_Out.glb` has them pushed out from the centre of their own step;
+   the in/out button swaps between them and matches parts up by name.
 
-A wiring step needs no geometry in the model, only an empty step node and an
-SVG in `public/` named after the step id.
+The part names in `content/model_map.json` must match the names in
+`content/assembly_steps.json`, because the parts list is built from the step
+content and highlighting matches a clicked name against the node's name.
 
-### What has to be done in Fusion
-
-The published CAD cannot be exported into this shape as it stands, and that is
-the real work left:
-
-- **`X Axis`, `Y Axis` and `Recoater` are each one merged body.** The MGN12
-  guides, the SFU1204 screws, the motors, the belts and the pulleys are not
-  components in the model, so they cannot become parts in the manual. They have
-  to be modelled as components first.
-- **No fasteners are modelled.** Every step that says "bolt this to that" has
-  nothing to show for the bolt.
-- **The electronics in the CAD are an older CNC laser PCB**, not Control Board
-  V2. Steps 092 and 093 need the real board and the drivers.
-- **Nothing is grouped by assembly step.** The grouping above has to be built in
-  the CAD, because it is what the manual navigates by.
-
-Until then the placeholder stands in, and the manual is already usable as a
-written procedure: titles, parts lists, remarks and how-tos are all real.
+A wiring step needs no geometry in the model, only a step node and an SVG in
+`public/` named after the step id.
 
 ## How-tos
 
@@ -135,6 +190,14 @@ point `useGLTF` at the new animated GLB, and route the id in
   the manual works offline. The loaders are otherwise untouched: they still
   expect the shape the Sheets API returns, so a sheet URL can be put back in
   their place by editing one string in each of four files.
+- **the parts list comes from the step content, not from the model.** Upstream
+  it is read off the GLB, which would mean a part with no geometry is a part
+  the manual never mentions - and the CAD has no body for a cable, a gasket or
+  a bag of T-nuts. `Model.jsx` now reads the list from the workbook and asks
+  the model only which of those names it can highlight; `PartsList.jsx` greys
+  out the rest instead of making them buttons
+- `Bounds margin` raised from 0.85 to 1.7. The machine is 1.83 m tall and ran
+  off the top and bottom of the view at the margin this app shipped with
 - how-to pages H3, H5, H6, H7, H8, H9 and H11 were removed - they are the
   laser's techniques (mirrors, lens, teflon tape) or they pointed at a
   placeholder model

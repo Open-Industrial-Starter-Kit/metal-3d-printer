@@ -94,7 +94,11 @@ export default function App() {
                                 clip
                                 observe
                                 damping={2}
-                                margin={0.85}
+                                /* 0.85 framed the smaller machine this app was
+                                   written for; the printer is 1.83 m tall and
+                                   was running off the top and bottom of the
+                                   view at that margin. */
+                                margin={1.7}
                             >
                                 {/* <primitive object={new THREE.AxesHelper(50)} /> */}
                                 <MemoizedModel modelIn={modelIn} modelOut={modelOut} modelInCopy={modelInCopy} modelInCopy2={modelInCopy2} modelOutCopy={modelOutCopy} />
@@ -131,8 +135,8 @@ export default function App() {
         </Fragment >
     </>
 }
-useGLTF.preload('./Fabulaser_V3_All_In.glb') //Substitute the file name here for ALL IN
-useGLTF.preload('./Fabulaser_V3_All_Out.glb') //Substitute the file name here for ALL OUT
+useGLTF.preload('./OISK_Metal_3D_Printer_All_In.glb')
+useGLTF.preload('./OISK_Metal_3D_Printer_All_Out.glb')
 
 
 function Controls() {
