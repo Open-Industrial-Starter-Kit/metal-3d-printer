@@ -21,7 +21,11 @@ npm install
 npm run dev        # http://localhost:5173
 ```
 
-`npm run build` writes `dist/`, `npm run deploy` publishes it with gh-pages.
+`npm run build` writes `dist/`, `npm run deploy` publishes it to the `gh-pages`
+branch, which GitHub Pages serves at
+**<https://open-industrial-starter-kit.github.io/metal-3d-printer/>**. That branch
+holds only the built site - it is not a development branch, and nothing is merged
+into it or out of it.
 
 ## Where the content lives
 
