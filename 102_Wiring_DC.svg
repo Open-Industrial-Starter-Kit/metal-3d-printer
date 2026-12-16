@@ -1,9 +1,298 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">
-  <rect width="800" height="450" fill="#e9e9e9"/>
-  <text x="400" y="200" text-anchor="middle" font-family="Barlow, sans-serif"
-        font-size="26" fill="#31455b">Wiring, DC side</text>
-  <text x="400" y="240" text-anchor="middle" font-family="Barlow, sans-serif"
-        font-size="16" fill="#777">Placeholder. The machine wiring schematic is in preparation</text>
-  <text x="400" y="266" text-anchor="middle" font-family="Barlow, sans-serif"
-        font-size="16" fill="#777">(see the repository README, Files).</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2560 1900" width="2560" height="1900">
+<rect width="2560" height="1900" fill="#e9e9e9"/>
+<text x="44.0" y="52.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="36.5" font-weight="600" fill="#31455b" text-anchor="start">10.2  Wiring, DC side</text>
+<text x="44.0" y="78.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="18.9" font-weight="400" fill="#1d2b3a" text-anchor="start">24 V distribution, motion, end stops, sensors and the two laser configurations, around Control Board V2</text>
+<text x="2516.0" y="52.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="20.2" font-weight="600" fill="#31455b" text-anchor="end">OISK Metal 3D Printer</text>
+<text x="2516.0" y="72.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="end">Connector positions read from pcb/Step; functions from the schematic sheets and pcb/MetalPrinter_V2_Documentation.md</text>
+<line x1="44.0" y1="92.0" x2="2516.0" y2="92.0" stroke="#31455b" stroke-width="2" stroke-linecap="round"/>
+<rect x="870.0" y="600.0" width="822.8" height="476.5" rx="8" fill="#ffffff" stroke="#31455b" stroke-width="2.4"/>
+<rect x="880.0" y="610.0" width="802.8" height="456.5" rx="6" fill="none" stroke="#dfe3e8" stroke-width="1.2"/>
+<text x="1281.4" y="660.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="23.0" font-weight="600" fill="#31455b" text-anchor="middle">Metal 3D Printer Control Board V2</text>
+<text x="1281.4" y="684.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#8a8f98" text-anchor="middle">CPU-A  motion (grblHAL)      CPU-B  supervisor      CPU-C  galvo and fibre laser</text>
+<text x="892.0" y="1054.5" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="start">drawn to scale, 294 x 170 mm</text>
+<rect x="1576.3" y="686.3" width="22.0" height="22.0" rx="3" fill="#fdf1e3" stroke="#d98012" stroke-width="1.6"/>
+<text x="1605.3" y="743.3" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#d98012" text-anchor="start">K1  laser #1 relay</text>
+<rect x="1578.4" y="1006.3" width="22.0" height="22.0" rx="3" fill="#fdf1e3" stroke="#d98012" stroke-width="1.6"/>
+<text x="1571.4" y="973.3" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#d98012" text-anchor="end">K4  interlock relay</text>
+<rect x="1551.4" y="1006.4" width="22.0" height="22.0" rx="3" fill="#fdf1e3" stroke="#d98012" stroke-width="1.6"/>
+<text x="1544.4" y="991.4" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#d98012" text-anchor="end">K2  REMOTE_ON</text>
+<rect x="1529.3" y="1006.4" width="22.0" height="22.0" rx="3" fill="#fdf1e3" stroke="#d98012" stroke-width="1.6"/>
+<text x="1522.3" y="1009.4" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#d98012" text-anchor="end">K3  REMOTE_PWRON</text>
+<rect x="892.3" y="607.7" width="58.0" height="18.0" rx="3" fill="#fdeceb" stroke="#c0392b" stroke-width="1.4"/>
+<text x="960.3" y="621.7" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#c0392b" text-anchor="start">F1 / F2 hold one 5 x 20 cartridge - the board&#x27;s only fuse</text>
+<circle cx="1319.5" cy="718.0" r="5" fill="#ffffff" stroke="#31455b" stroke-width="1.6"/>
+<text x="1331.5" y="706.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#31455b" text-anchor="start">J43  5V-USB / 5V-PWR jumper - the machine runs on 5V-PWR</text>
+<rect x="60.0" y="170.0" width="300.0" height="120.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="60.0" y="170.0" width="300.0" height="32.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="60.0" y="192.0" width="300.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="69.0" y="195.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="17.6" font-weight="600" fill="#ffffff" text-anchor="start">From sheet 10.1</text>
+<text x="69.0" y="226.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">Mean Well NDR-240-24</text>
+<text x="69.0" y="248.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">24 V DC, 240 W (10 A)</text>
+<text x="69.0" y="270.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">switched by the mains relay</text>
+<rect x="60.0" y="340.0" width="300.0" height="140.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="60.0" y="340.0" width="300.0" height="32.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="60.0" y="362.0" width="300.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="69.0" y="365.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="17.6" font-weight="600" fill="#ffffff" text-anchor="start">24 V distribution</text>
+<text x="69.0" y="396.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">Wago DIN-rail terminals</text>
+<text x="69.0" y="418.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">+24 V and 0 V rails</text>
+<text x="69.0" y="440.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">no per-circuit fusing</text>
+<text x="69.0" y="471.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 44</text>
+<polyline points="210.0,290.0 210.0,340.0" fill="none" stroke="#c0392b" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="360.0,390.0 790.0,390.0 790.0,1180.0" fill="none" stroke="#c0392b" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="360.0,420.0 818.0,420.0 818.0,1180.0" fill="none" stroke="#1d2b3a" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="780.0" y="374.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#c0392b" text-anchor="end">+24 V</text>
+<text x="830.0" y="440.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">0 V</text>
+<circle cx="886.0" cy="648.7" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="899.0" y="652.7" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="start">J1</text>
+<polyline points="790.0,640.7 877.0,640.7" fill="none" stroke="#c0392b" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="818.0,656.7 877.0,656.7" fill="none" stroke="#1d2b3a" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="778.0" y="628.7" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#c0392b" text-anchor="end">2 x 1.5 mm2 to J1</text>
+<rect x="60.0" y="540.0" width="300.0" height="210.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="60.0" y="540.0" width="300.0" height="32.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="60.0" y="562.0" width="300.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="69.0" y="565.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="17.6" font-weight="600" fill="#ffffff" text-anchor="start">Cabinet fans, light, LED</text>
+<text x="69.0" y="596.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">FAN#1 and FAN#2  24 V</text>
+<text x="69.0" y="618.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">ME45101V1-000U-A99 x 2</text>
+<text x="69.0" y="640.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">chamber light     24 V</text>
+<text x="69.0" y="662.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">power LED          5 V</text>
+<text x="69.0" y="684.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">fed from the board, not</text>
+<text x="69.0" y="706.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">from the Wago rail</text>
+<text x="69.0" y="741.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 55; CE-02 Q4</text>
+<circle cx="879.2" cy="683.1" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="892.2" y="687.1" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="start">J25</text>
+<polyline points="870.2,683.1 848.0,683.1" fill="none" stroke="#c0392b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="933.2" y="687.1" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">24 V FAN#2</text>
+<circle cx="879.2" cy="707.9" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="892.2" y="711.9" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="start">J22</text>
+<polyline points="870.2,707.9 848.0,707.9" fill="none" stroke="#c0392b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="933.2" y="711.9" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">24 V lights</text>
+<circle cx="879.2" cy="732.7" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="892.2" y="736.7" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="start">J26</text>
+<polyline points="870.2,732.7 848.0,732.7" fill="none" stroke="#c0392b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="933.2" y="736.7" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">24 V FAN#1</text>
+<circle cx="879.2" cy="764.9" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="892.2" y="768.9" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="start">J21</text>
+<polyline points="870.2,764.9 848.0,764.9" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="933.2" y="768.9" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">5 V power LED</text>
+<polyline points="848.0,683.1 848.0,764.9" fill="none" stroke="#c0392b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="848.0,700.0 360.0,700.0" fill="none" stroke="#c0392b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="600.0" y="692.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#c0392b" text-anchor="middle">4 x 2-pin out</text>
+<rect x="1020.0" y="340.0" width="300.0" height="230.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="1020.0" y="340.0" width="300.0" height="32.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="1020.0" y="362.0" width="300.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="1029.0" y="365.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="17.6" font-weight="600" fill="#ffffff" text-anchor="start">End stops  5 x SN04-P</text>
+<text x="1029.0" y="396.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">inductive, 10-30 V, 3-wire</text>
+<text x="1029.0" y="418.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">18 V sensor supply from the</text>
+<text x="1029.0" y="440.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">board, signal back in</text>
+<text x="1029.0" y="462.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">NC (PNP) sends +24 V,</text>
+<text x="1029.0" y="484.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">NO (NPN) sends 0 V</text>
+<text x="1029.0" y="506.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">SW1-SW6 pick NC or NO</text>
+<text x="1029.0" y="561.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 46</text>
+<circle cx="1099.0" cy="609.0" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1099.0" y="596.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J8</text>
+<polyline points="1099.0,600.0 1099.0,570.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1099.0" y="577.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#31455b" text-anchor="middle">X</text>
+<circle cx="1138.2" cy="609.0" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1138.2" y="596.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J10</text>
+<polyline points="1138.2,600.0 1138.2,570.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1138.2" y="577.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#31455b" text-anchor="middle">Y</text>
+<circle cx="1177.4" cy="609.0" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1177.4" y="596.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J16</text>
+<polyline points="1177.4,600.0 1177.4,570.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1177.4" y="577.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#31455b" text-anchor="middle">Z</text>
+<circle cx="1216.6" cy="609.0" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1216.6" y="596.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J20</text>
+<polyline points="1216.6,600.0 1216.6,570.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1216.6" y="577.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#31455b" text-anchor="middle">A</text>
+<circle cx="1255.8" cy="609.0" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1255.8" y="596.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J24</text>
+<polyline points="1255.8,600.0 1255.8,570.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1255.8" y="577.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#31455b" text-anchor="middle">B</text>
+<rect x="1420.0" y="150.0" width="420.0" height="140.0" rx="4" fill="#ffffff" stroke="#8a8f98" stroke-width="2.0" stroke-dasharray="7 5"/>
+<rect x="1420.0" y="150.0" width="420.0" height="32.0" rx="4" fill="#8a8f98" stroke="#8a8f98" stroke-width="0"/>
+<rect x="1420.0" y="172.0" width="420.0" height="10.0" rx="0" fill="#8a8f98" stroke="#8a8f98" stroke-width="0"/>
+<text x="1429.0" y="175.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="17.6" font-weight="600" fill="#ffffff" text-anchor="start">Door switch  (planned)</text>
+<text x="1429.0" y="206.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">EN ISO 14119 coded switch, 3 NC</text>
+<text x="1429.0" y="228.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">two contacts to J45 / J46, one to the K1 coil</text>
+<text x="1429.0" y="250.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">not fitted - CE additions No. 1, CE-02 SF2</text>
+<circle cx="1295.0" cy="609.0" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1295.0" y="596.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J29</text>
+<polyline points="1295.0,600.0 1295.0,220.0 1420.0,220.0" fill="none" stroke="#8a8f98" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6"/>
+<text x="1281.0" y="300.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="end">J29 only reports the door to the firmware; it cuts nothing</text>
+<rect x="1420.0" y="340.0" width="420.0" height="230.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="1420.0" y="340.0" width="420.0" height="32.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="1420.0" y="362.0" width="420.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="1429.0" y="365.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="17.6" font-weight="600" fill="#ffffff" text-anchor="start">Chamber and cabinet sensors</text>
+<text x="1429.0" y="396.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">NTC3950 thermistor                J2</text>
+<text x="1429.0" y="418.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">DFRobot SEN0465 O2, I2C           J5</text>
+<text x="1429.0" y="440.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">Nova Fitness SDS011 dust          J9</text>
+<text x="1429.0" y="462.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">Extern I/O                        J6</text>
+<text x="1429.0" y="484.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">O2 below 0.5 % before a build starts</text>
+<text x="1429.0" y="561.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 16, 47, 48</text>
+<circle cx="1374.9" cy="609.2" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1374.9" y="596.2" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J2</text>
+<polyline points="1374.9,600.2 1374.9,570.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1414.1" cy="609.2" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1414.1" y="596.2" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J5</text>
+<polyline points="1414.1,600.2 1414.1,570.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1460.3" cy="609.2" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1460.3" y="596.2" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J9</text>
+<polyline points="1460.3,600.2 1460.3,570.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1503.0" cy="609.2" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1503.0" y="596.2" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J6</text>
+<polyline points="1503.0,600.2 1503.0,570.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="300.0" y="1340.0" width="880.0" height="250.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="300.0" y="1340.0" width="880.0" height="32.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="300.0" y="1362.0" width="880.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="309.0" y="1365.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="17.6" font-weight="600" fill="#ffffff" text-anchor="start">Stepper drivers  6 x CL57T</text>
+<text x="309.0" y="1396.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">closed loop, external STEP / DIR / EN, 24 V</text>
+<text x="309.0" y="1418.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">X, Y, B drive the gantry and the recoater;  Z, A the two cylinders</text>
+<text x="309.0" y="1440.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">ENA is not wired by default - wire it so the door can disable the drives</text>
+<text x="309.0" y="1462.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">6 drivers fitted against 5 axis headers: the 6th is still to confirm</text>
+<text x="309.0" y="1484.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">about 3-4 A each at full load, so the interim supply carries roughly two</text>
+<text x="309.0" y="1581.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 45; CE-02 SF3</text>
+<polyline points="790.0,1180.0 790.0,1250.0 470.0,1250.0 470.0,1340.0" fill="none" stroke="#c0392b" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="818.0,1180.0 818.0,1218.0 510.0,1218.0 510.0,1340.0" fill="none" stroke="#1d2b3a" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="540.0" y="1242.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#c0392b" text-anchor="start">24 V to the driver supply terminals</text>
+<circle cx="1022.9" cy="1067.4" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1022.9" y="1088.4" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J15</text>
+<polyline points="1022.9,1076.4 1022.9,1150.0 640.0,1150.0 640.0,1340.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="640.0" y="1330.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#31455b" text-anchor="middle">X</text>
+<circle cx="1069.1" cy="1067.4" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1069.1" y="1088.4" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J19</text>
+<polyline points="1069.1,1076.4 1069.1,1150.0 720.0,1150.0 720.0,1340.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="720.0" y="1330.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#31455b" text-anchor="middle">Y</text>
+<circle cx="1115.3" cy="1067.4" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1115.3" y="1088.4" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J23</text>
+<polyline points="1115.3,1076.4 1115.3,1150.0 800.0,1150.0 800.0,1340.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="800.0" y="1330.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#31455b" text-anchor="middle">Z</text>
+<circle cx="1161.5" cy="1067.4" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1161.5" y="1088.4" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J28</text>
+<polyline points="1161.5,1076.4 1161.5,1150.0 880.0,1150.0 880.0,1340.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="880.0" y="1330.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#31455b" text-anchor="middle">A</text>
+<circle cx="1207.7" cy="1067.4" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1207.7" y="1088.4" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J27</text>
+<polyline points="1207.7,1076.4 1207.7,1150.0 960.0,1150.0 960.0,1340.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="960.0" y="1330.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#31455b" text-anchor="middle">B</text>
+<rect x="1215.0" y="1180.0" width="320.0" height="230.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="1215.0" y="1180.0" width="320.0" height="32.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="1215.0" y="1202.0" width="320.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="1224.0" y="1205.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="17.6" font-weight="600" fill="#ffffff" text-anchor="start">Operator and network</text>
+<text x="1224.0" y="1236.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">Ethernet, RJ45          J32</text>
+<text x="1224.0" y="1258.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">RS-485 bus              J33</text>
+<text x="1224.0" y="1280.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">RS-422, RJ11            J35</text>
+<text x="1224.0" y="1302.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">3 x USB-C, one per CPU</text>
+<text x="1224.0" y="1324.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">microSD on CPU-B</text>
+<text x="1224.0" y="1346.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">PC outside the tent, on USB</text>
+<text x="1224.0" y="1401.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 17, 18</text>
+<circle cx="1253.9" cy="1067.4" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1253.9" y="1088.4" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J33</text>
+<polyline points="1253.9,1076.4 1253.9,1180.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1295.7" cy="1036.5" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1295.7" y="1057.5" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J32</text>
+<polyline points="1295.7,1045.5 1295.7,1180.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1371.1" cy="1056.9" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1371.1" y="1077.9" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J35</text>
+<polyline points="1371.1,1065.9 1371.1,1180.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1920.0" y="560.0" width="440.0" height="190.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="1920.0" y="560.0" width="440.0" height="32.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="1920.0" y="582.0" width="440.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="1929.0" y="585.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="17.6" font-weight="600" fill="#ffffff" text-anchor="start">Laser #1 - diode  (configuration a)</text>
+<text x="1929.0" y="616.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">LASER TREE K60, 60 W, 450 nm</text>
+<text x="1929.0" y="638.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">24 V power through relay K1</text>
+<text x="1929.0" y="660.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">0 / 5 V PWM sets the power</text>
+<text x="1929.0" y="682.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">fit a fuse in the wire leaving J31</text>
+<text x="1929.0" y="741.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 1; CE-02 H01</text>
+<circle cx="1676.9" cy="687.4" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1663.9" y="691.4" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="end">J31</text>
+<polyline points="1685.9,687.4 1920.0,687.4" fill="none" stroke="#c0392b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1803.0" y="681.4" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#c0392b" text-anchor="middle">24 V, switched</text>
+<circle cx="983.7" cy="1067.4" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="983.7" y="1088.4" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J30</text>
+<polyline points="983.7,1076.4 983.7,1120.0" fill="none" stroke="#31455b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1059.7" y="1125.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#31455b" text-anchor="start">PWM to laser #1, configuration (a)</text>
+<polygon points="995.736,1109 1035.7359999999999,1109 1051.7359999999999,1120 1035.7359999999999,1131 995.736,1131" fill="#ffffff" stroke="#31455b" stroke-width="1.6"/>
+<rect x="1920.0" y="800.0" width="440.0" height="180.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="1920.0" y="800.0" width="440.0" height="32.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="1920.0" y="822.0" width="440.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="1929.0" y="825.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="17.6" font-weight="600" fill="#ffffff" text-anchor="start">Galvo scan head  (configuration b)</text>
+<text x="1929.0" y="856.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">innoSCAN II-20, digital XY2-100</text>
+<text x="1929.0" y="878.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">DB15: CLK / SYNC / CHANX / CHANY,</text>
+<text x="1929.0" y="900.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">differential;  +/-15 V on its own cable,</text>
+<text x="1929.0" y="922.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">switched by K6 and K7 so the head</text>
+<text x="1929.0" y="944.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">starts unpowered</text>
+<text x="1929.0" y="971.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 29, 32</text>
+<circle cx="1691.1" cy="801.2" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1678.1" y="805.2" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="end">J37</text>
+<polyline points="1700.1,801.2 1880.0,801.2 1880.0,900.0 1920.0,900.0" fill="none" stroke="#31455b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1872.0" y="791.2" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#31455b" text-anchor="end">shielded, metal Sub-D, max. 10 m</text>
+<circle cx="1679.4" cy="725.1" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1666.4" y="729.1" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="end">J36</text>
+<polyline points="1688.4,725.1 1855.0,725.1 1855.0,860.0 1920.0,860.0" fill="none" stroke="#c0392b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1848.0" y="852.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#c0392b" text-anchor="end">+/-15 V</text>
+<rect x="1920.0" y="1030.0" width="580.0" height="330.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="1920.0" y="1030.0" width="580.0" height="32.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="1920.0" y="1052.0" width="580.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="1929.0" y="1055.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="17.6" font-weight="600" fill="#ffffff" text-anchor="start">Fibre laser - Raycus RFL-C200A  (configuration b)</text>
+<text x="1929.0" y="1086.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">DB25 control set, driven by CPU-C:</text>
+<text x="1929.0" y="1108.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">   0-10 V analog power setpoint (from PWM_IN)</text>
+<text x="1929.0" y="1130.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">   MOD+ / MOD-  modulation gate</text>
+<text x="1929.0" y="1152.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">   Laser_EN, Err_RST, RED_Ctrl</text>
+<text x="1929.0" y="1174.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">   REMOTE_ON (K2), REMOTE_PWRON (K3)</text>
+<text x="1929.0" y="1196.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">   interlock 1A/1B and 2A/2B through K4</text>
+<text x="1929.0" y="1218.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">   status opto inputs, 0-10 V feedback, RS-232</text>
+<text x="1929.0" y="1240.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">220 V supply - see sheet 10.1</text>
+<text x="1929.0" y="1262.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">Setpoint, gate and enable must all agree before it emits</text>
+<text x="1929.0" y="1351.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 28; CE-02 H02, H05</text>
+<circle cx="1690.8" cy="962.0" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1677.8" y="966.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="end">J38</text>
+<polyline points="1699.8,962.0 1890.0,962.0 1890.0,1090.0 1920.0,1090.0" fill="none" stroke="#d98012" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1882.0" y="952.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#d98012" text-anchor="end">DB25</text>
+<rect x="1600.0" y="1450.0" width="640.0" height="230.0" rx="4" fill="#ffffff" stroke="#d98012" stroke-width="2.0"/>
+<rect x="1600.0" y="1450.0" width="640.0" height="32.0" rx="4" fill="#d98012" stroke="#d98012" stroke-width="0"/>
+<rect x="1600.0" y="1472.0" width="640.0" height="10.0" rx="0" fill="#d98012" stroke="#d98012" stroke-width="0"/>
+<text x="1609.0" y="1475.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="17.6" font-weight="600" fill="#ffffff" text-anchor="start">Door interlock, two channels</text>
+<text x="1609.0" y="1506.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">Each Raycus interlock channel runs through one pole of K4 in series</text>
+<text x="1609.0" y="1528.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">with a door-sensor connector: J45 is channel 1, J46 is channel 2. The</text>
+<text x="1609.0" y="1550.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="400" fill="#1d2b3a" text-anchor="start">laser cannot emit unless both are closed, in any control mode.</text>
+<text x="1609.0" y="1572.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">P5 and P6 are jumpers in parallel with J45 / J46. They bypass the door</text>
+<text x="1609.0" y="1594.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">sensors and must be removed on the delivered machine.</text>
+<text x="1609.0" y="1616.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#1d2b3a" text-anchor="start">Never bridge the interlock to clear an alarm.</text>
+<text x="1609.0" y="1671.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="start">CE-02 H02, SF2</text>
+<circle cx="1569.1" cy="1067.3" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1569.1" y="1088.3" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J45</text>
+<polyline points="1569.1,1076.3 1569.1,1420.0 1700.0,1420.0 1700.0,1450.0" fill="none" stroke="#d98012" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1594.3" cy="1067.3" r="5.5" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<text x="1594.3" y="1107.3" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="600" fill="#31455b" text-anchor="middle">J46</text>
+<polyline points="1594.3,1076.3 1594.3,1420.0 1760.0,1420.0 1760.0,1450.0" fill="none" stroke="#d98012" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1535.5" y="1060.8" width="14.0" height="10.0" rx="2" fill="#ffffff" stroke="#8a8f98" stroke-width="1.4"/>
+<text x="1542.5" y="1089.8" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="middle">P5</text>
+<rect x="1612.4" y="1060.8" width="14.0" height="10.0" rx="2" fill="#ffffff" stroke="#8a8f98" stroke-width="1.4"/>
+<text x="1619.4" y="1089.8" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#8a8f98" text-anchor="middle">P6</text>
+<polyline points="2240.0,1540.0 2300.0,1540.0 2300.0,1370.0" fill="none" stroke="#d98012" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="2312.0" y="1470.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#d98012" text-anchor="start">both channels to the DB25</text>
+<rect x="60.0" y="800.0" width="250.0" height="125.0" rx="4" fill="#f4f4f2" stroke="#8a8f98" stroke-width="1.4"/>
+<text x="70.0" y="820.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#31455b" text-anchor="start">Legend</text>
+<line x1="70.0" y1="836.0" x2="104.0" y2="836.0" stroke="#c0392b" stroke-width="3" stroke-linecap="round"/>
+<text x="114.0" y="840.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">+24 V DC</text>
+<line x1="70.0" y1="855.0" x2="104.0" y2="855.0" stroke="#1d2b3a" stroke-width="3" stroke-linecap="round"/>
+<text x="114.0" y="859.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">0 V</text>
+<line x1="70.0" y1="874.0" x2="104.0" y2="874.0" stroke="#31455b" stroke-width="3" stroke-linecap="round"/>
+<text x="114.0" y="878.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">logic, sensor or data</text>
+<line x1="70.0" y1="893.0" x2="104.0" y2="893.0" stroke="#d98012" stroke-width="3" stroke-linecap="round"/>
+<text x="114.0" y="897.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">laser interlock path</text>
+<line x1="70.0" y1="912.0" x2="104.0" y2="912.0" stroke="#8a8f98" stroke-width="3" stroke-linecap="round" stroke-dasharray="8 6"/>
+<text x="114.0" y="916.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">planned, not fitted</text>
+<rect x="60.0" y="970.0" width="300.0" height="94.0" rx="4" fill="#f4f4f2" stroke="#d98012" stroke-width="1.4"/>
+<text x="69.0" y="989.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#31455b" text-anchor="start">Arming</text>
+<text x="69.0" y="1008.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">Neither laser is armed by a job.</text>
+<text x="69.0" y="1023.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">Arming both lasers is a deliberate</text>
+<text x="69.0" y="1038.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">operator action, by design: no</text>
+<text x="69.0" y="1053.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">sliced program contains one.</text>
+<rect x="60.0" y="1730.0" width="2440.0" height="94.0" rx="4" fill="#f4f4f2" stroke="#8a8f98" stroke-width="1.4"/>
+<text x="69.0" y="1749.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="16.2" font-weight="600" fill="#31455b" text-anchor="start">Before this is wired</text>
+<text x="69.0" y="1768.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">1  The board&#x27;s only fuse is the single 5 x 20 cartridge at F1/F2, and nothing downstream of it is fused per circuit. The 24 V diode-laser lead leaving J31 sits on that same rail: put a fuse in that wire.</text>
+<text x="69.0" y="1783.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">2  On the prototype nothing on this sheet cuts a laser in hardware when the door opens. J29 is an input to the firmware. The two fibre channels at J45/J46 are the hardware path, but no door sensor is fitted and P5/P6 still bypass them - ce/CE-02 SF2 and H02.</text>
+<text x="69.0" y="1798.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">3  The interim NDR-240-24 carries the board and about two drivers. Running six needs a separate driver supply - BOM No. 42, and note 3 on sheet 10.1.</text>
+<text x="69.0" y="1813.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.9" font-weight="400" fill="#1d2b3a" text-anchor="start">4  Erratum on this board revision: the fibre laser&#x27;s RS-232 pair is crossed at U15, so CPU-C drives it with a PIO software UART. Never set GP38 to a UART function. See pcb/V2_ERRATA.md.</text>
 </svg>

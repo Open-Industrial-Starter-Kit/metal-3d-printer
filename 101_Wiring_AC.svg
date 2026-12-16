@@ -1,9 +1,150 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">
-  <rect width="800" height="450" fill="#e9e9e9"/>
-  <text x="400" y="200" text-anchor="middle" font-family="Barlow, sans-serif"
-        font-size="26" fill="#31455b">Wiring, AC side</text>
-  <text x="400" y="240" text-anchor="middle" font-family="Barlow, sans-serif"
-        font-size="16" fill="#777">Placeholder. The machine wiring schematic is in preparation</text>
-  <text x="400" y="266" text-anchor="middle" font-family="Barlow, sans-serif"
-        font-size="16" fill="#777">(see the repository README, Files).</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1740 1130" width="1740" height="1130">
+<rect width="1740" height="1130" fill="#e9e9e9"/>
+<text x="44.0" y="52.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="27.0" font-weight="600" fill="#31455b" text-anchor="start">10.1  Wiring, AC side</text>
+<text x="44.0" y="78.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="14.0" font-weight="400" fill="#1d2b3a" text-anchor="start">230 V 50 Hz single phase, from the inlet to the 24 V supply - as fitted on the prototype</text>
+<text x="1696.0" y="52.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="15.0" font-weight="600" fill="#31455b" text-anchor="end">OISK Metal 3D Printer</text>
+<text x="1696.0" y="72.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#8a8f98" text-anchor="end">Sources: BOM &#x27;Electrical cabinet&#x27;; ce/CE-02 H11, H15, SF1; CE-04 A05, A07</text>
+<line x1="44.0" y1="92.0" x2="1696.0" y2="92.0" stroke="#31455b" stroke-width="2" stroke-linecap="round"/>
+<rect x="60.0" y="190.0" width="190.0" height="120.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="60.0" y="190.0" width="190.0" height="24.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="60.0" y="204.0" width="190.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="69.0" y="207.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="13.0" font-weight="600" fill="#ffffff" text-anchor="start">Mains inlet</text>
+<text x="69.0" y="232.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">230 V 50 Hz, 1 phase</text>
+<text x="69.0" y="248.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">L / N / PE</text>
+<text x="69.0" y="264.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#1d2b3a" text-anchor="start">Inlet type to confirm</text>
+<rect x="330.0" y="190.0" width="210.0" height="120.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="330.0" y="190.0" width="210.0" height="24.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="330.0" y="204.0" width="210.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="339.0" y="207.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="13.0" font-weight="600" fill="#ffffff" text-anchor="start">RCCB</text>
+<text x="339.0" y="232.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">Siemens 5SV3312-6</text>
+<text x="339.0" y="248.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">2-pole, 25 A, 30 mA</text>
+<text x="339.0" y="264.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">switches L and N</text>
+<text x="339.0" y="301.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 37</text>
+<rect x="620.0" y="190.0" width="200.0" height="120.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="620.0" y="190.0" width="200.0" height="24.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="620.0" y="204.0" width="200.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="629.0" y="207.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="13.0" font-weight="600" fill="#ffffff" text-anchor="start">MCB  B16</text>
+<text x="629.0" y="232.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">Siemens 5SL6116-6</text>
+<text x="629.0" y="248.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">machine circuit</text>
+<text x="629.0" y="301.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 38</text>
+<rect x="900.0" y="190.0" width="230.0" height="120.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="900.0" y="190.0" width="230.0" height="24.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="900.0" y="204.0" width="230.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="909.0" y="207.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="13.0" font-weight="600" fill="#ffffff" text-anchor="start">Mains relay  2 NO</text>
+<text x="909.0" y="232.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">Eltako R12-200-24V DC</text>
+<text x="909.0" y="248.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">16 A / 250 V</text>
+<text x="909.0" y="264.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#1d2b3a" text-anchor="start">switches L and N</text>
+<text x="909.0" y="301.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 41</text>
+<rect x="1210.0" y="190.0" width="230.0" height="120.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="1210.0" y="190.0" width="230.0" height="24.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="1210.0" y="204.0" width="230.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="1219.0" y="207.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="13.0" font-weight="600" fill="#ffffff" text-anchor="start">24 V main supply</text>
+<text x="1219.0" y="232.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">Mean Well NDR-240-24</text>
+<text x="1219.0" y="248.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">24 V DC, 240 W (10 A)</text>
+<text x="1219.0" y="264.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#1d2b3a" text-anchor="start">interim - see note 3</text>
+<text x="1219.0" y="301.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 42</text>
+<text x="62.0" y="176.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="13.0" font-weight="600" fill="#8a5a2b" text-anchor="start">L</text>
+<text x="84.0" y="176.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="13.0" font-weight="600" fill="#2f6fb0" text-anchor="start">N</text>
+<text x="110.0" y="176.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="13.0" font-weight="600" fill="#2e7d32" text-anchor="start">PE</text>
+<polyline points="250.0,244.0 330.0,244.0" fill="none" stroke="#8a5a2b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="250.0,266.0 330.0,266.0" fill="none" stroke="#2f6fb0" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="540.0,244.0 620.0,244.0" fill="none" stroke="#8a5a2b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="540.0,266.0 620.0,266.0" fill="none" stroke="#2f6fb0" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="820.0,244.0 900.0,244.0" fill="none" stroke="#8a5a2b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="820.0,266.0 900.0,266.0" fill="none" stroke="#2f6fb0" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1130.0,244.0 1210.0,244.0" fill="none" stroke="#8a5a2b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1130.0,266.0 1210.0,266.0" fill="none" stroke="#2f6fb0" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="285.0" y="235.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#8a5a2b" text-anchor="middle">L</text>
+<text x="285.0" y="282.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#2f6fb0" text-anchor="middle">N</text>
+<polyline points="1440.0,244.0 1560.0,244.0 1560.0,290.0 1660.0,290.0" fill="none" stroke="#c0392b" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1440.0,266.0 1535.0,266.0 1535.0,316.0 1660.0,316.0" fill="none" stroke="#1d2b3a" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1660.0" y="286.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#c0392b" text-anchor="end">+24 V</text>
+<text x="1660.0" y="336.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#1d2b3a" text-anchor="end">0 V</text>
+<text x="1596.0" y="366.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#31455b" text-anchor="middle">to sheet 10.2</text>
+<text x="60.0" y="376.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="15.0" font-weight="600" fill="#31455b" text-anchor="start">Control circuit - what the E-stop actually interrupts</text>
+<rect x="60.0" y="400.0" width="230.0" height="110.0" rx="4" fill="#ffffff" stroke="#31455b" stroke-width="2.0"/>
+<rect x="60.0" y="400.0" width="230.0" height="24.0" rx="4" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<rect x="60.0" y="414.0" width="230.0" height="10.0" rx="0" fill="#31455b" stroke="#31455b" stroke-width="0"/>
+<text x="69.0" y="417.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="13.0" font-weight="600" fill="#ffffff" text-anchor="start">E-stop supply</text>
+<text x="69.0" y="442.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">Mean Well HDR-15-24</text>
+<text x="69.0" y="458.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">24 V DC, 15 W, DIN rail</text>
+<text x="69.0" y="501.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 40</text>
+<rect x="360.0" y="400.0" width="230.0" height="110.0" rx="4" fill="#ffffff" stroke="#d98012" stroke-width="2.0"/>
+<rect x="360.0" y="400.0" width="230.0" height="24.0" rx="4" fill="#d98012" stroke="#d98012" stroke-width="0"/>
+<rect x="360.0" y="414.0" width="230.0" height="10.0" rx="0" fill="#d98012" stroke="#d98012" stroke-width="0"/>
+<text x="369.0" y="417.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="13.0" font-weight="600" fill="#ffffff" text-anchor="start">Emergency stop</text>
+<text x="369.0" y="442.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">front panel, 1 NC</text>
+<text x="369.0" y="458.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#1d2b3a" text-anchor="start">device type to confirm</text>
+<text x="369.0" y="501.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 39</text>
+<rect x="900.0" y="400.0" width="230.0" height="110.0" rx="4" fill="#ffffff" stroke="#d98012" stroke-width="2.0"/>
+<rect x="900.0" y="400.0" width="230.0" height="24.0" rx="4" fill="#d98012" stroke="#d98012" stroke-width="0"/>
+<rect x="900.0" y="414.0" width="230.0" height="10.0" rx="0" fill="#d98012" stroke="#d98012" stroke-width="0"/>
+<text x="909.0" y="417.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="13.0" font-weight="600" fill="#ffffff" text-anchor="start">Relay coil  A1 / A2</text>
+<text x="909.0" y="442.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">Eltako R12-200</text>
+<text x="909.0" y="458.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">24 V DC coil</text>
+<polyline points="660.0,310.0 660.0,345.0 45.0,345.0 45.0,455.0 60.0,455.0" fill="none" stroke="#8a5a2b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="670.0" y="339.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#8a5a2b" text-anchor="start">L, N taken ahead of the relay contacts</text>
+<polyline points="290.0,455.0 360.0,455.0" fill="none" stroke="#c0392b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="325.0" y="449.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#c0392b" text-anchor="middle">+24 V</text>
+<polyline points="590.0,455.0 900.0,455.0" fill="none" stroke="#d98012" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="745.0" y="449.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#d98012" text-anchor="middle">through the NC contact</text>
+<polyline points="1015.0,510.0 1015.0,560.0 175.0,560.0 175.0,510.0" fill="none" stroke="#1d2b3a" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="595.0" y="574.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#1d2b3a" text-anchor="middle">0 V</text>
+<line x1="1015.0" y1="400.0" x2="1015.0" y2="310.0" stroke="#d98012" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="5 5"/>
+<text x="1026.0" y="382.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#d98012" text-anchor="start">coil energised -&gt; both contacts closed</text>
+<rect x="330.0" y="650.0" width="200.0" height="110.0" rx="4" fill="#ffffff" stroke="#8a8f98" stroke-width="2.0" stroke-dasharray="7 5"/>
+<rect x="330.0" y="650.0" width="200.0" height="24.0" rx="4" fill="#8a8f98" stroke="#8a8f98" stroke-width="0"/>
+<rect x="330.0" y="664.0" width="200.0" height="10.0" rx="0" fill="#8a8f98" stroke="#8a8f98" stroke-width="0"/>
+<text x="339.0" y="667.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="13.0" font-weight="600" fill="#ffffff" text-anchor="start">MCB  B16  (2nd)</text>
+<text x="339.0" y="692.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">Siemens 5SL6116-6</text>
+<text x="339.0" y="708.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#1d2b3a" text-anchor="start">circuit to confirm</text>
+<rect x="620.0" y="650.0" width="600.0" height="110.0" rx="4" fill="#ffffff" stroke="#8a8f98" stroke-width="2.0" stroke-dasharray="7 5"/>
+<rect x="620.0" y="650.0" width="600.0" height="24.0" rx="4" fill="#8a8f98" stroke="#8a8f98" stroke-width="0"/>
+<rect x="620.0" y="664.0" width="600.0" height="10.0" rx="0" fill="#8a8f98" stroke="#8a8f98" stroke-width="0"/>
+<text x="629.0" y="667.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="13.0" font-weight="600" fill="#ffffff" text-anchor="start">Fibre laser source  (planned)</text>
+<text x="629.0" y="692.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">Raycus RFL-C200A, 220 V +/- 10 %, max. 1100 W, air-cooled</text>
+<text x="629.0" y="708.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#1d2b3a" text-anchor="start">Whether the machine E-stop switches it is still open - CE-02 Q13</text>
+<polyline points="700.0,310.0 700.0,610.0 430.0,610.0 430.0,650.0" fill="none" stroke="#8a5a2b" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="530.0,705.0 620.0,705.0" fill="none" stroke="#8a8f98" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="8 6"/>
+<rect x="1440.0" y="400.0" width="250.0" height="144.0" rx="4" fill="#f4f4f2" stroke="#8a8f98" stroke-width="1.4"/>
+<text x="1450.0" y="420.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#31455b" text-anchor="start">Legend</text>
+<line x1="1450.0" y1="436.0" x2="1484.0" y2="436.0" stroke="#8a5a2b" stroke-width="3" stroke-linecap="round"/>
+<text x="1494.0" y="440.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#1d2b3a" text-anchor="start">line, 230 V</text>
+<line x1="1450.0" y1="455.0" x2="1484.0" y2="455.0" stroke="#2f6fb0" stroke-width="3" stroke-linecap="round"/>
+<text x="1494.0" y="459.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#1d2b3a" text-anchor="start">neutral</text>
+<line x1="1450.0" y1="474.0" x2="1484.0" y2="474.0" stroke="#2e7d32" stroke-width="3" stroke-linecap="round"/>
+<text x="1494.0" y="478.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#1d2b3a" text-anchor="start">protective earth</text>
+<line x1="1450.0" y1="493.0" x2="1484.0" y2="493.0" stroke="#c0392b" stroke-width="3" stroke-linecap="round"/>
+<text x="1494.0" y="497.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#1d2b3a" text-anchor="start">+24 V DC</text>
+<line x1="1450.0" y1="512.0" x2="1484.0" y2="512.0" stroke="#d98012" stroke-width="3" stroke-linecap="round"/>
+<text x="1494.0" y="516.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#1d2b3a" text-anchor="start">E-stop / safety path</text>
+<line x1="1450.0" y1="531.0" x2="1484.0" y2="531.0" stroke="#8a8f98" stroke-width="3" stroke-linecap="round" stroke-dasharray="8 6"/>
+<text x="1494.0" y="535.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#1d2b3a" text-anchor="start">planned, not fitted</text>
+<rect x="1440.0" y="650.0" width="250.0" height="110.0" rx="4" fill="#ffffff" stroke="#8a8f98" stroke-width="2.0" stroke-dasharray="7 5"/>
+<rect x="1440.0" y="650.0" width="250.0" height="24.0" rx="4" fill="#8a8f98" stroke="#8a8f98" stroke-width="0"/>
+<rect x="1440.0" y="664.0" width="250.0" height="10.0" rx="0" fill="#8a8f98" stroke="#8a8f98" stroke-width="0"/>
+<text x="1449.0" y="667.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="13.0" font-weight="600" fill="#ffffff" text-anchor="start">Rocker switch</text>
+<text x="1449.0" y="692.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="400" fill="#1d2b3a" text-anchor="start">left side of the housing</text>
+<text x="1449.0" y="708.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#1d2b3a" text-anchor="start">function to confirm</text>
+<text x="1449.0" y="751.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#8a8f98" text-anchor="start">BOM No. 43</text>
+<text x="60.0" y="844.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="15.0" font-weight="600" fill="#31455b" text-anchor="start">Protective earth</text>
+<line x1="60.0" y1="884.0" x2="1240.0" y2="884.0" stroke="#2e7d32" stroke-width="4" stroke-linecap="round"/>
+<text x="70.0" y="876.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#2e7d32" text-anchor="start">PE bar in the cabinet</text>
+<polyline points="110.0,310.0 110.0,320.0 20.0,320.0 20.0,884.0" fill="none" stroke="#2e7d32" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="360.0,884.0 360.0,912.0" fill="none" stroke="#2e7d32" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="360.0" y="930.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#2e7d32" text-anchor="middle">cabinet</text>
+<polyline points="560.0,884.0 560.0,912.0" fill="none" stroke="#2e7d32" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="560.0" y="930.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#2e7d32" text-anchor="middle">frame</text>
+<polyline points="740.0,884.0 740.0,912.0" fill="none" stroke="#2e7d32" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="740.0" y="930.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#2e7d32" text-anchor="middle">panels</text>
+<polyline points="900.0,884.0 900.0,912.0" fill="none" stroke="#2e7d32" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="900.0" y="930.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#2e7d32" text-anchor="middle">door</text>
+<polyline points="1090.0,884.0 1090.0,912.0" fill="none" stroke="#2e7d32" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1090.0" y="930.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#2e7d32" text-anchor="middle">PSU and relay bodies</text>
+<rect x="60.0" y="960.0" width="1620.0" height="94.0" rx="4" fill="#f4f4f2" stroke="#8a8f98" stroke-width="1.4"/>
+<text x="69.0" y="979.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="12.0" font-weight="600" fill="#31455b" text-anchor="start">What this sheet is honest about</text>
+<text x="69.0" y="998.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#1d2b3a" text-anchor="start">1  The E-stop is single channel, and the relay is neither force-guided nor monitored: a welded contact would go unnoticed. Releasing the E-stop re-energises the relay and the machine powers up again with no reset - Annex III 1.2.4.3 does not allow that. See ce/CE-02 SF1 and H11.</text>
+<text x="69.0" y="1013.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#1d2b3a" text-anchor="start">2  CE-04 A05 and A07 replace this with a safety relay, two contactors with mirror contacts in series in L and N, and a manual reset button; the CE additions sheet of the BOM lists the parts. Until then: open the door only with the machine switched off at the E-stop and at the mains.</text>
+<text x="69.0" y="1028.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#1d2b3a" text-anchor="start">3  The NDR-240-24 carries the board and about two drivers. Six drivers need roughly 15-24 A at 24 V, so a separate driver supply is needed - BOM No. 42. The E-stop does not stop the nitrogen: that valve is manual (CE-02 H25).</text>
+<text x="69.0" y="1043.0" font-family="Barlow, Helvetica, Arial, sans-serif" font-size="11.0" font-weight="400" fill="#1d2b3a" text-anchor="start">4  Lab installation, not delivered: the containment tent frame and the ESD mats are bonded to the protective earth of the building installation, not to this cabinet.</text>
 </svg>
