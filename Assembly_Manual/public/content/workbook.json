@@ -33,7 +33,7 @@
   [
    "1",
    "011_Frame_Profiles",
-   "Frame profiles",
+   "01.1 Frame profiles",
    "",
    "",
    "",
@@ -78,7 +78,7 @@
   [
    "2",
    "012_Printing_Area_Plate",
-   "Printing area plate",
+   "01.2 Printing area plate",
    "",
    "",
    "",
@@ -93,7 +93,7 @@
   [
    "3",
    "021_Build_Cylinder",
-   "Build cylinder",
+   "02.1 Build cylinder",
    "",
    "",
    "",
@@ -123,7 +123,7 @@
   [
    "4",
    "022_Reserve_Cylinder",
-   "Powder reservoir cylinder",
+   "02.2 Powder reservoir cylinder",
    "",
    "",
    "",
@@ -138,7 +138,7 @@
   [
    "5",
    "031_Z_Drive_Build_Piston",
-   "Z drive, build piston",
+   "03.1 Z drive, build piston",
    "",
    "",
    "",
@@ -168,7 +168,7 @@
   [
    "6",
    "032_A_Drive_Reserve_Piston",
-   "A drive, powder reservoir",
+   "03.2 A drive, powder reservoir",
    "",
    "",
    "",
@@ -198,7 +198,7 @@
   [
    "7",
    "041_Y_Axis",
-   "Y axis",
+   "04.1 Y axis",
    "",
    "",
    "",
@@ -213,7 +213,7 @@
   [
    "8",
    "042_X_Axis",
-   "X axis",
+   "04.2 X axis",
    "",
    "",
    "",
@@ -228,7 +228,7 @@
   [
    "9",
    "051_Recoater_B_Axis",
-   "Recoater, B axis",
+   "05.1 Recoater, B axis",
    "",
    "",
    "",
@@ -258,7 +258,7 @@
   [
    "10",
    "061_Diode_Laser_Head",
-   "Diode laser head",
+   "06.1 Diode laser head",
    "",
    "",
    "",
@@ -288,7 +288,7 @@
   [
    "11",
    "071_Prepare_Galvo_Mount",
-   "Prepare the galvo mount",
+   "07.1 Prepare the galvo mount",
    "",
    "",
    "",
@@ -318,7 +318,7 @@
   [
    "12",
    "072_Prepare_Scan_Head_Optics",
-   "Prepare the scan head and optics",
+   "07.2 Prepare the scan head and optics",
    "",
    "",
    "",
@@ -363,7 +363,7 @@
   [
    "13",
    "073_Fit_The_Scan_Head",
-   "Fit the scan head",
+   "07.3 Fit the scan head",
    "",
    "",
    "",
@@ -393,7 +393,7 @@
   [
    "14",
    "081_Chamber_Panels",
-   "Chamber panels",
+   "08.1 Chamber panels",
    "",
    "",
    "",
@@ -423,7 +423,7 @@
   [
    "15",
    "082_Prepare_The_Door",
-   "Prepare the door",
+   "08.2 Prepare the door",
    "",
    "",
    "",
@@ -453,7 +453,7 @@
   [
    "16",
    "083_Prepare_The_Window",
-   "Prepare the window",
+   "08.3 Prepare the window",
    "",
    "",
    "",
@@ -483,7 +483,7 @@
   [
    "17",
    "084_Fit_The_Door",
-   "Fit the door",
+   "08.4 Fit the door",
    "",
    "",
    "",
@@ -513,7 +513,7 @@
   [
    "18",
    "091_Electrical_Cabinet",
-   "Electrical cabinet",
+   "09.1 Electrical cabinet",
    "",
    "",
    "",
@@ -543,7 +543,7 @@
   [
    "19",
    "092_Control_Board",
-   "Control Board V2",
+   "09.2 Control Board V2",
    "",
    "",
    "",
@@ -588,7 +588,7 @@
   [
    "20",
    "093_Stepper_Drivers",
-   "Stepper drivers",
+   "09.3 Stepper drivers",
    "",
    "",
    "",
@@ -603,7 +603,7 @@
   [
    "21",
    "101_Wiring_AC",
-   "Wiring, AC side",
+   "10.1 Wiring, AC side",
    "",
    "",
    "",
@@ -633,7 +633,7 @@
   [
    "22",
    "102_Wiring_DC",
-   "Wiring, DC side",
+   "10.2 Wiring, DC side",
    "",
    "",
    "",
@@ -663,7 +663,7 @@
   [
    "23",
    "111_End_Stops",
-   "End stops",
+   "11.1 End stops",
    "",
    "",
    "",
@@ -693,7 +693,7 @@
   [
    "24",
    "112_Sensors",
-   "Sensors",
+   "11.2 Sensors",
    "",
    "",
    "",
@@ -723,7 +723,7 @@
   [
    "25",
    "121_Gas_Connections",
-   "Gas connections",
+   "12.1 Gas connections",
    "",
    "",
    "",
@@ -753,7 +753,7 @@
   [
    "26",
    "131_First_Power_Up",
-   "First power-up",
+   "13.1 First power-up",
    "",
    "",
    "",
@@ -783,7 +783,7 @@
   [
    "27",
    "141_Homing_And_Travel_Check",
-   "Homing and travel check",
+   "14.1 Homing and travel check",
    "",
    "",
    "",
@@ -813,7 +813,7 @@
   [
    "28",
    "151_Laser_Safety_Check",
-   "Laser safety check",
+   "15.1 Laser safety check",
    "",
    "",
    "",
@@ -858,7 +858,7 @@
   [
    "29",
    "161_First_Test_Print",
-   "First test print",
+   "16.1 First test print",
    "",
    "",
    "",

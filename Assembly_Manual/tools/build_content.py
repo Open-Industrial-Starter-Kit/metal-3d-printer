@@ -29,6 +29,17 @@ data = json.loads(SRC.read_text())
 steps = data["steps"]
 base = data["model_basename"]
 
+# The navigation menu sorts the TITLES as text (stepsNamesNavi.sort() in
+# Model.jsx), so a title has to carry its number or the menu comes out
+# alphabetical - "A drive" first and "First test print" in the middle. The
+# number is zero-padded for the same reason: "10.1" sorts before "2.1".
+def display_title(step):
+    sid = step["id"]
+    return f'{sid[:2]}.{sid[2]} {step["title"]}'
+
+for s in steps:
+    s["display_title"] = display_title(s)
+
 # ----------------------------------------------------------------- workbook
 # Column 1 (B) starts a step, column 10 (K) is a remark, column 12 (M) is a
 # how-to id. The loader skips the first two rows and keys steps by position, so
@@ -53,7 +64,7 @@ for n, s in enumerate(sorted(steps, key=lambda s: s["id"]), 1):
         values.append(row(
             c0=str(n) if i == 0 else "",
             c1=s["id"] if i == 0 else "",
-            c2=s["title"] if i == 0 else "",
+            c2=s["display_title"] if i == 0 else "",
             c10=remarks[i] if i < len(remarks) else "",
             c12=howtos[i] if i < len(howtos) else "",
         ))
@@ -110,7 +121,7 @@ def build_glb(exploded):
             })
         scene_children.append(len(nodes))
         nodes.append({"name": s["id"], "children": part_ids,
-                      "extras": {"name": s["title"]}})
+                      "extras": {"name": s["display_title"]}})
 
     gltf = {
         "asset": {"version": "2.0",
