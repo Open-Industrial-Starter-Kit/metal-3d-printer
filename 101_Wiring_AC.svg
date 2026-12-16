@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">
+  <rect width="800" height="450" fill="#e9e9e9"/>
+  <text x="400" y="200" text-anchor="middle" font-family="Barlow, sans-serif"
+        font-size="26" fill="#31455b">Wiring, AC side</text>
+  <text x="400" y="240" text-anchor="middle" font-family="Barlow, sans-serif"
+        font-size="16" fill="#777">Placeholder. The machine wiring schematic is in preparation</text>
+  <text x="400" y="266" text-anchor="middle" font-family="Barlow, sans-serif"
+        font-size="16" fill="#777">(see the repository README, Files).</text>
+</svg>
