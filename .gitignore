@@ -8,3 +8,8 @@
 # The generator and the README are tracked; the toolpaths they produce are not.
 firmware/CPU-C/examples/patterns/*.nc
 __pycache__/
+
+# Assembly manual: installed dependencies and the Vite build output.
+# The source, the content and the placeholder models are tracked.
+Assembly_Manual/node_modules/
+Assembly_Manual/dist/

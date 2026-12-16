@@ -1,0 +1,523 @@
+{
+  "machine": "OISK Metal 3D Printer",
+  "model_basename": "OISK_Metal_3D_Printer",
+  "note": "Single source for the assembly manual. tools/build_content.py turns it into public/content/workbook.json, public/content/howto.json and the two placeholder GLB files. Step ids are sorted as text by the app, so keep the three-digit prefix.",
+  "steps": [
+    {
+      "id": "011_Frame_Profiles",
+      "title": "Frame profiles",
+      "parts": [
+        "Aluminium profile 30 x 30, slot 6",
+        "Aluminium profile 30 x 60",
+        "Corner brackets",
+        "T-nuts M6",
+        "Machine feet"
+      ],
+      "remarks": [
+        "Build the frame on a flat surface and square it on the diagonals before the brackets are tightened.",
+        "T-nuts have to go in before the profiles are closed - see How To H1.",
+        "Frame envelope is 808 x 608 x 1582 mm over the panels."
+      ],
+      "how_to": [
+        "H1",
+        "H10"
+      ]
+    },
+    {
+      "id": "012_Printing_Area_Plate",
+      "title": "Printing area plate",
+      "parts": [
+        "Printing Area Plate",
+        "Printing Area Roof"
+      ],
+      "remarks": [
+        "The plate carries both cylinders and sets the height the recoater blade sweeps at, so it has to sit level with the frame."
+      ]
+    },
+    {
+      "id": "021_Build_Cylinder",
+      "title": "Build cylinder",
+      "parts": [
+        "Aluminium cylinder",
+        "Printing piston",
+        "PTFE insert",
+        "Build plate, 96 mm diameter"
+      ],
+      "remarks": [
+        "The PTFE insert is the powder seal. Fit it dry - no grease anywhere powder can reach it.",
+        "The build plate is 96 mm in diameter; the slicer centres every scan path on that figure."
+      ],
+      "how_to": [
+        "H20"
+      ]
+    },
+    {
+      "id": "022_Reserve_Cylinder",
+      "title": "Powder reservoir cylinder",
+      "parts": [
+        "Aluminium cylinder",
+        "Reservoir piston",
+        "PTFE insert"
+      ],
+      "remarks": [
+        "Same cylinder as the build side; only the piston travel differs (A axis 102 mm against Z 92 mm)."
+      ],
+      "how_to": [
+        "H20"
+      ]
+    },
+    {
+      "id": "031_Z_Drive_Build_Piston",
+      "title": "Z drive, build piston",
+      "parts": [
+        "SFU1204 ball screw",
+        "Ball nut",
+        "Linear shaft 16 mm (2x)",
+        "LMH16UU bearing (2x)",
+        "NEMA 24 closed-loop motor",
+        "Pulleys and belt"
+      ],
+      "remarks": [
+        "The motor is belt-decoupled from the screw, not direct-coupled.",
+        "Z is positive upwards on this machine: a layer step is G1 Z+0.05, the same convention as OLOS."
+      ],
+      "how_to": [
+        "H4",
+        "H2"
+      ]
+    },
+    {
+      "id": "032_A_Drive_Reserve_Piston",
+      "title": "A drive, powder reservoir",
+      "parts": [
+        "SFU1204 ball screw",
+        "Ball nut",
+        "Linear shaft 16 mm (2x)",
+        "LMH16UU bearing (2x)",
+        "NEMA 24 closed-loop motor",
+        "Pulleys and belt"
+      ],
+      "remarks": [
+        "Identical to the Z drive. A lifts powder for the recoater to sweep across."
+      ],
+      "how_to": [
+        "H4",
+        "H2"
+      ]
+    },
+    {
+      "id": "041_Y_Axis",
+      "title": "Y axis",
+      "parts": [
+        "MGN12 linear guide",
+        "MGN12 carriage",
+        "Stepper motor",
+        "Pulleys and belt",
+        "Y axis beam"
+      ],
+      "remarks": [
+        "Y travel is 200 mm. The axis carries the whole X beam, so square it to the frame before the belt is tensioned."
+      ],
+      "how_to": [
+        "H4"
+      ]
+    },
+    {
+      "id": "042_X_Axis",
+      "title": "X axis",
+      "parts": [
+        "MGN12 linear guide",
+        "MGN12 carriage",
+        "X Tensioner Fixed",
+        "X Tensioner Mobile",
+        "Stepper motor",
+        "Belt"
+      ],
+      "remarks": [
+        "X travel is 400 mm. The two tensioners set the belt; tension the belt with the head on the carriage."
+      ],
+      "how_to": [
+        "H4"
+      ]
+    },
+    {
+      "id": "051_Recoater_B_Axis",
+      "title": "Recoater, B axis",
+      "parts": [
+        "Recoater carriage",
+        "Recoater blade",
+        "MGN12 linear guide",
+        "Stepper motor",
+        "Belt"
+      ],
+      "remarks": [
+        "B travel is 425 mm, the full sweep running -4.5 to -405 and back to -4.5 mm in machine coordinates.",
+        "The blade height over the printing area plate sets the layer quality - set it with a feeler, not by eye."
+      ],
+      "how_to": [
+        "H21"
+      ]
+    },
+    {
+      "id": "061_Diode_Laser_Head",
+      "title": "Diode laser head",
+      "parts": [
+        "LASER TREE K60 module",
+        "Laser head mount",
+        "Fan duct",
+        "24 V supply lead",
+        "PWM signal lead"
+      ],
+      "remarks": [
+        "Class 4 source. Do not power it before the enclosure, the window and the safety labels are fitted.",
+        "The diode head runs on CPU-A's spindle output: grblHAL modulates it against the gantry's own motion."
+      ]
+    },
+    {
+      "id": "071_Prepare_Galvo_Mount",
+      "title": "Prepare the galvo mount",
+      "parts": [
+        "Galvo Plate 20 mm",
+        "Galvo side bracket left 20 mm",
+        "Galvo side bracket right 20 mm",
+        "QCS Galvo Connector Holder 20 mm",
+        "QCS Plate Connector Holder 20 mm"
+      ],
+      "remarks": [
+        "Fiber configuration only. Build this group on the bench.",
+        "The plate sets the working distance of the f-theta lens, so it is machined, not adjusted."
+      ]
+    },
+    {
+      "id": "072_Prepare_Scan_Head_Optics",
+      "title": "Prepare the scan head and optics",
+      "parts": [
+        "innoSCAN II-20 scan head",
+        "F-theta lens SH-1064-175-254-12-FS",
+        "Beam expander SHK-1064-2",
+        "Expander Spacer 12",
+        "Expander Spacer 14",
+        "QCS output head"
+      ],
+      "remarks": [
+        "Keep the expander: it is what makes the spot about 80 um. Without it the spot is about 160 um.",
+        "The lens is a 175 x 175 mm field at f = 254 mm. Do not touch the coated faces.",
+        "The scan head contains no shutter and no way to attenuate the beam - that is the integrator's job."
+      ]
+    },
+    {
+      "id": "073_Fit_The_Scan_Head",
+      "title": "Fit the scan head",
+      "parts": [
+        "Galvo mount sub-assembly",
+        "Scan head sub-assembly",
+        "XY2-100 adapter cable",
+        "+/-15 V supply lead"
+      ],
+      "remarks": [
+        "The adapter cable is shielded, metal Sub-D, 10 m maximum: head Sub-D25 for data and Sub-D9 for +/-15 V, to the board's DB15 galvo port.",
+        "Check the pin mapping against the board before the first power-up - the head's connector is not the board's pinout."
+      ]
+    },
+    {
+      "id": "081_Chamber_Panels",
+      "title": "Chamber panels",
+      "parts": [
+        "Aluminium panel 3 mm",
+        "Top plate 15 mm",
+        "Top plate 10 mm",
+        "Foam insulation",
+        "Chamber gaskets"
+      ],
+      "remarks": [
+        "The panels are the laser guard as well as the gas envelope. 3 mm aluminium, rubber gaskets between panel and frame.",
+        "Every penetration has to be sealed or the chamber will not hold below 0.5 % oxygen."
+      ]
+    },
+    {
+      "id": "082_Prepare_The_Door",
+      "title": "Prepare the door",
+      "parts": [
+        "Front door",
+        "Hinge ZD-50-50-A",
+        "Handle 179 mm",
+        "Door seal",
+        "Butterfly bolts"
+      ],
+      "remarks": [
+        "Build the door on the bench with the window already in it.",
+        "The butterfly bolts clamp the seal - about eight of them around the frame."
+      ],
+      "how_to": [
+        "H2"
+      ]
+    },
+    {
+      "id": "083_Prepare_The_Window",
+      "title": "Prepare the window",
+      "parts": [
+        "Laser safety window LS14 DBY",
+        "Window frame",
+        "Window gasket"
+      ],
+      "remarks": [
+        "LS14 DBY, 100 x 200 x 3 mm, amber polymer. It is rated for both wavelengths, D LB5 at 315-534 nm and DIRM LB5 at 1064-1085 nm.",
+        "Never replace it with ordinary glass or acrylic. LB5 means 10 W/cm2 - it stops scattered light, not a direct beam."
+      ]
+    },
+    {
+      "id": "084_Fit_The_Door",
+      "title": "Fit the door",
+      "parts": [
+        "Door sub-assembly",
+        "Hinge screws",
+        "Door switch (to be fitted)"
+      ],
+      "remarks": [
+        "A safety door switch to EN ISO 14119 belongs here, on both fiber interlock channels. It is not fitted on the prototype - see ce/CE-04 A06.",
+        "Check the seal closes all round before the first purge."
+      ]
+    },
+    {
+      "id": "091_Electrical_Cabinet",
+      "title": "Electrical cabinet",
+      "parts": [
+        "DIN rail",
+        "RCCB 5SV3312-6, 30 mA",
+        "MCB B16 5SL6116-6 (2x)",
+        "Power supply NDR-240-24",
+        "Power supply HDR-15-24",
+        "Mains relay Eltako R12-200",
+        "Emergency stop",
+        "Wago terminal blocks"
+      ],
+      "remarks": [
+        "The 240 W supply is not enough for six drivers, which draw about 15-24 A at 24 V. Plan a separate driver supply.",
+        "The emergency stop on the prototype cuts the 24 V coil of the mains relay - single channel, no reset. A safety relay with two contactors replaces it; see the BOM sheet \"CE additions (planned)\"."
+      ]
+    },
+    {
+      "id": "092_Control_Board",
+      "title": "Control Board V2",
+      "parts": [
+        "Metal 3D Printer Control Board V2",
+        "Standoffs",
+        "microSD card",
+        "24 V supply lead",
+        "USB-C leads (3x)"
+      ],
+      "remarks": [
+        "Three RP2350B on one board: CPU-A motion, CPU-B supervisor, CPU-C galvo and fiber laser.",
+        "Check jumper P2 is fitted if Ethernet is to be used - it gates the whole W5500 rail and ships unfitted.",
+        "J43 selects where the board takes 5 V from. The machine runs in the 5V-PWR position."
+      ]
+    },
+    {
+      "id": "093_Stepper_Drivers",
+      "title": "Stepper drivers",
+      "parts": [
+        "CL57T closed-loop driver (6x)",
+        "Motor leads",
+        "Encoder leads",
+        "STEP/DIR/EN leads"
+      ],
+      "remarks": [
+        "Wire the ENA input. The datasheet calls it optional, but without it the door cannot disable the drives."
+      ],
+      "how_to": [
+        "H10"
+      ]
+    },
+    {
+      "id": "101_Wiring_AC",
+      "title": "Wiring, AC side",
+      "parts": [
+        "Mains inlet",
+        "RCCB",
+        "MCB",
+        "Mains relay",
+        "Protective earth bonding"
+      ],
+      "remarks": [
+        "The 230 V side is not documented yet: the machine wiring schematic is in preparation.",
+        "Bond the frame, the panels, the tent frame and the ESD mats to protective earth."
+      ]
+    },
+    {
+      "id": "102_Wiring_DC",
+      "title": "Wiring, DC side",
+      "parts": [
+        "24 V distribution",
+        "Driver supply",
+        "Board supply",
+        "Sensor leads",
+        "Laser control leads"
+      ],
+      "remarks": [
+        "The fiber laser's DB25 carries the analog power setpoint, the modulation gate and the enable - all three have to agree before it emits.",
+        "Never bridge the laser interlock to clear an alarm."
+      ]
+    },
+    {
+      "id": "111_End_Stops",
+      "title": "End stops",
+      "parts": [
+        "SN04-P inductive sensor (5x)",
+        "Sensor brackets",
+        "Door input leads J45/J46"
+      ],
+      "remarks": [
+        "One per axis: X, Y, Z, A, B. The board has a sixth isolated channel for the door.",
+        "Homing is not configured on the prototype: the travel limits in grblHAL are still upstream placeholders."
+      ]
+    },
+    {
+      "id": "112_Sensors",
+      "title": "Sensors",
+      "parts": [
+        "Oxygen sensor SEN0465",
+        "Dust sensor SDS011",
+        "NTC 3950 thermistor",
+        "I2C and UART leads"
+      ],
+      "remarks": [
+        "The oxygen sensor is electrochemical: it needs five minutes of warm-up and has a two-year life. It is not a safety-rated channel.",
+        "Chamber oxygen is a process value on this machine, not an interlock - laser enable below a threshold is still to be built (ce/CE-02 SF5)."
+      ]
+    },
+    {
+      "id": "121_Gas_Connections",
+      "title": "Gas connections",
+      "parts": [
+        "Nitrogen inlet valve and filter",
+        "Vacuum line valve",
+        "Vacuum line filter",
+        "PE tube 16/12 mm",
+        "Push-in fittings"
+      ],
+      "remarks": [
+        "The vacuum pump can pull close to full vacuum and the 3 mm aluminium chamber is not built for that. Fit a gauge and a relief or air-inlet valve.",
+        "The vacuum line stays closed; it is opened by hand only to clear the nitrogen quickly."
+      ],
+      "how_to": [
+        "H23"
+      ]
+    },
+    {
+      "id": "131_First_Power_Up",
+      "title": "First power-up",
+      "parts": [
+        "Mains lead",
+        "Emergency stop",
+        "Status LED"
+      ],
+      "remarks": [
+        "Lasers stay unpowered for this step. Check the 24 V rail, the relays' rest state and the three USB ports enumerate.",
+        "All board relays are normally open and off at power-up and at MCU reset - confirm that before anything is armed."
+      ]
+    },
+    {
+      "id": "141_Homing_And_Travel_Check",
+      "title": "Homing and travel check",
+      "parts": [
+        "Control computer",
+        "Slicer and control app"
+      ],
+      "remarks": [
+        "Jog each axis to both ends at low speed and watch the end stop trigger before the mechanical limit.",
+        "Check the recoater sweep over the full 425 mm with the blade clear of the plate."
+      ]
+    },
+    {
+      "id": "151_Laser_Safety_Check",
+      "title": "Laser safety check",
+      "parts": [
+        "Laser safety window",
+        "Safety labels",
+        "Door switch",
+        "Laser safety eyewear"
+      ],
+      "remarks": [
+        "Class 1 product with an embedded Class 4 source: the enclosure, the window and the labels are what make that true.",
+        "Neither laser is armed by a job on this machine. Arming is a deliberate operator action, by design.",
+        "Red pilot beam first, with no emission, to check the path and the scan field."
+      ]
+    },
+    {
+      "id": "161_First_Test_Print",
+      "title": "First test print",
+      "parts": [
+        "316L powder",
+        "Build plate",
+        "Recoater blade",
+        "Nitrogen supply"
+      ],
+      "remarks": [
+        "Purge until chamber oxygen is below 0.5 % and let it keep falling before any emission.",
+        "Every layer gets the powder routine, the first one included: reservoir lift, bed step, recoater sweep out and back.",
+        "Validated layer height is 0.075 mm. The fiber configuration's process window is still being developed."
+      ],
+      "how_to": [
+        "H22",
+        "H23"
+      ]
+    }
+  ],
+  "preparing_groups": [
+    [
+      "071_Prepare_Galvo_Mount",
+      "072_Prepare_Scan_Head_Optics"
+    ],
+    [
+      "082_Prepare_The_Door",
+      "083_Prepare_The_Window"
+    ]
+  ],
+  "wiring_steps": [
+    "101_Wiring_AC",
+    "102_Wiring_DC"
+  ],
+  "exception_steps": [],
+  "how_to": [
+    [
+      "H1",
+      "Insert a T-nut",
+      "T-nuts go into the profile slot before the profiles are closed. Slide them in from the open end and hold them with the set screw while the bracket is positioned."
+    ],
+    [
+      "H2",
+      "Use a lock nut",
+      "A lock nut goes on the far side of the joint with the nylon ring last. Tighten until the bolt shows one thread past the ring."
+    ],
+    [
+      "H4",
+      "Set a set screw",
+      "Seat the set screw on the flat of the shaft, not on the round. Tighten it enough to hold the pulley without marking the shaft."
+    ],
+    [
+      "H10",
+      "Use automatic fasteners",
+      "Automatic fasteners pull the profile joint square as they tighten. Start them by hand, then tighten in two passes."
+    ],
+    [
+      "H20",
+      "Fit a PTFE insert",
+      "The PTFE insert is the powder seal of a cylinder. Fit it dry, press it home evenly, and check the piston still moves by hand over the full travel."
+    ],
+    [
+      "H21",
+      "Set the recoater blade",
+      "Set the blade height with a feeler over the printing area plate, at both ends of the sweep. A blade that is low drags the layer; a blade that is high leaves the layer thick."
+    ],
+    [
+      "H22",
+      "Handle 316L powder",
+      "Wear the coverall, the long nitrile gloves and the P3 full-face mask. Powder-contaminated waste goes in antistatic bags. Clean only with the dust class H vacuum kept for this powder."
+    ],
+    [
+      "H23",
+      "Purge the chamber",
+      "Close the door and clamp the butterfly bolts, open the nitrogen inlet valve and watch the oxygen reading fall. Do not arm a laser above 0.5 %."
+    ]
+  ]
+}

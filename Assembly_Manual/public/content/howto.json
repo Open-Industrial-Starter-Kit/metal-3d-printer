@@ -1,0 +1,58 @@
+{
+ "values": [
+  [
+   "id",
+   "title",
+   "",
+   "text"
+  ],
+  [
+   "H1",
+   "Insert a T-nut",
+   "",
+   "T-nuts go into the profile slot before the profiles are closed. Slide them in from the open end and hold them with the set screw while the bracket is positioned."
+  ],
+  [
+   "H2",
+   "Use a lock nut",
+   "",
+   "A lock nut goes on the far side of the joint with the nylon ring last. Tighten until the bolt shows one thread past the ring."
+  ],
+  [
+   "H4",
+   "Set a set screw",
+   "",
+   "Seat the set screw on the flat of the shaft, not on the round. Tighten it enough to hold the pulley without marking the shaft."
+  ],
+  [
+   "H10",
+   "Use automatic fasteners",
+   "",
+   "Automatic fasteners pull the profile joint square as they tighten. Start them by hand, then tighten in two passes."
+  ],
+  [
+   "H20",
+   "Fit a PTFE insert",
+   "",
+   "The PTFE insert is the powder seal of a cylinder. Fit it dry, press it home evenly, and check the piston still moves by hand over the full travel."
+  ],
+  [
+   "H21",
+   "Set the recoater blade",
+   "",
+   "Set the blade height with a feeler over the printing area plate, at both ends of the sweep. A blade that is low drags the layer; a blade that is high leaves the layer thick."
+  ],
+  [
+   "H22",
+   "Handle 316L powder",
+   "",
+   "Wear the coverall, the long nitrile gloves and the P3 full-face mask. Powder-contaminated waste goes in antistatic bags. Clean only with the dust class H vacuum kept for this powder."
+  ],
+  [
+   "H23",
+   "Purge the chamber",
+   "",
+   "Close the door and clamp the butterfly bolts, open the nitrogen inlet valve and watch the oxygen reading fall. Do not arm a laser above 0.5 %."
+  ]
+ ]
+}
