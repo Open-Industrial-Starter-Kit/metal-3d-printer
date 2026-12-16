@@ -7,7 +7,7 @@ Same system as the OLSK Small Laser's manual - React, Vite and three.js, from
 InMachines - adapted to this machine.
 
 The 3D is the machine's own geometry, converted from the published STEP model
-and regrouped into the 29 assembly steps - see [The 3D model](#the-3d-model).
+and regrouped into the 30 assembly steps - see [The 3D model](#the-3d-model).
 The wiring schematics are still placeholders.
 
 ## Running it
@@ -59,12 +59,27 @@ with it by hand - `src/Components/Model.jsx` holds them at the top:
 - `exceptionArray` - steps shown on their own and left out of the running build.
   `081_Chamber_Panels` is in it: carried forward, the panels would hide the
   cabinet, the board, the drivers and every commissioning step inside a box.
+  `content/model_map.json` mirrors them back into `151_Laser_Safety_Check`,
+  where the enclosure is the point, so the last two steps show the machine
+  closed up.
+
+A sub-assembly built on the bench is shown as a preparing group and then put
+back on the machine by a step that installs it. There are three of those pairs,
+and the mirrors in `model_map.json` are what make the installing step carry the
+geometry forward:
+
+| Prepared on the bench | Fitted at |
+| --- | --- |
+| 02.1 + 03.1 build cylinder and its Z drive | 03.3 Fit the cylinder assemblies |
+| 02.2 + 03.2 reservoir cylinder and its A drive | 03.3 Fit the cylinder assemblies |
+| 07.1 + 07.2 galvo mount and scan head | 07.3 Fit the scan head |
+| 08.2 + 08.3 door and window | 08.4 Fit the door |
 
 ## The 3D model
 
 `public/OISK_Metal_3D_Printer_All_In.glb` and `..._All_Out.glb` are the machine
 itself, converted from `cad/Step/OISK Metal 3D Printer.step` and regrouped into
-the 29 assembly steps. 817,000 triangles, about 10 MB each.
+the 30 assembly steps. 817,000 triangles, about 10 MB each.
 
 ### Rebuilding it
 
@@ -121,7 +136,7 @@ Dropped on purpose, 706,000 triangles in all:
 
 Not in the CAD at all, so listed in the step but greyed out and not clickable:
 every cable, lead, gasket, seal, T-nut and screw, the end stops, the gas
-fittings and everything the commissioning steps need. 76 of the manual's 130
+fittings and everything the commissioning steps need. 76 of the manual's 133
 parts have geometry.
 
 Also worth knowing: **the board in the CAD is an older CNC laser PCB**, not

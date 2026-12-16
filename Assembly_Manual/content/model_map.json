@@ -17,7 +17,12 @@
     "",
     "'reuse' mirrors another step's nodes into a step that installs what those",
     "steps prepared. The mirrored node points at a mesh already in the file, so",
-    "it costs one node and no geometry."
+    "it costs one node and no geometry.",
+    "",
+    "081_Chamber_Panels is an exception step in Model.jsx, kept out of the",
+    "running build so it does not hide the cabinet, the board and the",
+    "commissioning steps. It is mirrored back into 151_Laser_Safety_Check,",
+    "where the enclosure is the point, and carries on to the last step."
   ],
   "rules": [
     {
@@ -960,6 +965,12 @@
     "=>*": "081_Chamber_Panels"
   },
   "reuse": {
+    "033_Fit_The_Cylinders": [
+      "021_Build_Cylinder",
+      "031_Z_Drive_Build_Piston",
+      "022_Reserve_Cylinder",
+      "032_A_Drive_Reserve_Piston"
+    ],
     "073_Fit_The_Scan_Head": [
       "071_Prepare_Galvo_Mount",
       "072_Prepare_Scan_Head_Optics"
@@ -967,6 +978,9 @@
     "084_Fit_The_Door": [
       "082_Prepare_The_Door",
       "083_Prepare_The_Window"
+    ],
+    "151_Laser_Safety_Check": [
+      "081_Chamber_Panels"
     ]
   }
 }

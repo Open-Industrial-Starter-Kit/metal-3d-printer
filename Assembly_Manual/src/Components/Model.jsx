@@ -113,6 +113,18 @@ export default function Model({ modelIn, modelOut, modelInCopy, modelInCopy2, mo
         "081_Chamber_Panels"
     ]
     const preparingStepArray = [ //shown grouped: sub-assemblies built on the bench
+        //One group per cylinder stack. Shown on the machine, a cylinder is a
+        //speck inside the frame; shown as its own assembly, with the drive
+        //that goes under it, it is the thing the step is about. Both groups
+        //rejoin the machine at 033_Fit_The_Cylinders.
+        [
+            "021_Build_Cylinder",
+            "031_Z_Drive_Build_Piston"
+        ],
+        [
+            "022_Reserve_Cylinder",
+            "032_A_Drive_Reserve_Piston"
+        ],
         [
             "071_Prepare_Galvo_Mount",
             "072_Prepare_Scan_Head_Optics"
