@@ -12,7 +12,7 @@ The OISK Metal 3D Printer is an open source metal additive manufacturing machine
 
 The machine is built around a Cartesian gantry carrying the optics over a circular build area, with a reserve cylinder and a printing cylinder driven by stepper-actuated pistons, a blade recoater for powder deposition, and a fully enclosed 3 mm aluminium cabinet running a nitrogen atmosphere. The current prototype runs a **60 W, 450 nm blue diode** source and has been validated with **316L stainless steel**.
 
-As of December 2026 the prototype drives **both** sources from the same controller, which makes it a **dual-source** machine in operation and not only in concept. The diode configuration is the validated one, with a geometrically complete 316L part behind it. The **200 W fiber** configuration now builds as well: the Control Board V2 runs a sliced part layer by layer, synchronising the linear axes that recoat the powder with the galvanometer scanner and the fiber laser's emission, out of one program. Its process parameters are still being developed - see [Status](#status).
+As of December 2026 the prototype drives **both** sources from the same controller, which makes it a **dual-source** machine in operation and not only in concept. The diode configuration is the validated one, with a geometrically complete 316L part behind it. The **200 W fiber** configuration now builds as well: the Control Board V2 runs a sliced part layer by layer, synchronising the linear axes that recoat the powder with the galvanometer scanner and the fiber laser's emission, out of one program, and has printed its first part with the galvo: a test cube. Its process parameters are still being developed - see [Status](#status).
 
 The aim of the project is to make metal additive manufacturing accessible outside of the proprietary, closed and expensive machine market, by releasing a replicable machine with open CAD, open electronics, open documentation and open software.
 
@@ -221,6 +221,13 @@ The central result of the campaign is that the achievable process window on this
 
 <div align="center"><i>Solid-section 8 mm specimens built on a sacrificial anchor pad</i></div>
 
+<br>
+
+The parts above are the diode configuration's. The fiber configuration's first part is the
+test cube printed with the galvo in December 2026; it is a geometry result, and its process
+record is still being developed, so it is not yet published here as a benchmark. *Photograph
+in preparation.*
+
 Files
 --
 
@@ -238,10 +245,14 @@ Files
 Status
 --
 
-**The fiber laser configuration builds.** In December 2026 the Control Board V2 ran a
-sliced part with the galvanometer scanner and the RFL-C200A over a recoated powder bed,
-layer by layer, with all three CPUs synchronised from one program - scanning, laser gating
-and the linear axes that lay each layer of powder. With the validated diode configuration
+**The fiber laser configuration builds, and has printed a part.** In December 2026 the
+Control Board V2 ran a sliced part with the galvanometer scanner and the RFL-C200A over a
+recoated powder bed, layer by layer, with all three CPUs synchronised from one program -
+scanning, laser gating and the linear axes that lay each layer of powder. A **test cube**
+came off that build: the first part printed with the galvo on this machine. It is a
+geometry and synchronisation result rather than a process one - the 316L parameters for
+this source are still being developed, so the cube does not yet carry the density and
+dimensional record that the diode part does. With the validated diode configuration
 alongside it, the machine is dual-source in operation.
 
 Current work on the machine:
