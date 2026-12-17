@@ -46,5 +46,5 @@ Alternatively, with 7-Zip installed, right click on the `.001` part and choose
 ## License
 
 The CAD files are released under the CERN Open Hardware Licence Version 2 -
-Strongly Reciprocal (**CERN-OHL-S**), see
-[LICENSE_CERN_OHL_S_V2.txt](../LICENSE_CERN_OHL_S_V2.txt).
+Weakly Reciprocal (**CERN-OHL-W**), see
+[LICENSE_CERN_OHL_W_V2.txt](../LICENSE_CERN_OHL_W_V2.txt).

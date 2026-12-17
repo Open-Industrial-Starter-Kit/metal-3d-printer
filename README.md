@@ -305,7 +305,7 @@ License
 
 Hardware design, CAD and PCB files, BOM, settings and other technical or design files are released under the following license:
 
-- CERN Open Hardware Licence Version 2 Strongly Reciprocal - **[CERN-OHL-S](LICENSE_CERN_OHL_S_V2.txt)**
+- CERN Open Hardware Licence Version 2 Weakly Reciprocal - **[CERN-OHL-W](LICENSE_CERN_OHL_W_V2.txt)**
 
 Assembly manual, pictures, videos, presentations, description text and other type of media are released under the following license:
 

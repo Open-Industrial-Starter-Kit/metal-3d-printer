@@ -41,7 +41,7 @@ In the lab the prototype runs as a **system**: printer + containment tent with s
 | B – Printer + gas plant | Option A + compressor, N₂ generator, compressed-air receiver, vacuum pump | DoCs of all bought-in pressure equipment; assembly assessment; PED/SPVD interface | Feasible if all parts are bought CE-marked; no self-built PSA column |
 | C – Complete system incl. tent and filter unit | Option B + containment tent + supply fan + extracting filter | Tent becomes part of the safeguarding concept | **Excluded** – tent, fan and filter are not delivered. They can appear in the instructions as an example of suitable room measures |
 
-**Open-source aspect.** The design files are published under CERN-OHL-S-2.0. Publishing files is not placing a product on the market. Anyone who builds and puts a machine into service, or sells one, becomes its manufacturer and must carry out the conformity assessment. InMachines' technical file can be published as a template, but the DoC applies only to machines that InMachines itself places on the market. The repository README and the instructions should say this.
+**Open-source aspect.** The design files are published under CERN-OHL-W-2.0. Publishing files is not placing a product on the market. Anyone who builds and puts a machine into service, or sells one, becomes its manufacturer and must carry out the conformity assessment. InMachines' technical file can be published as a template, but the DoC applies only to machines that InMachines itself places on the market. The repository README and the instructions should say this.
 
 # 4 Annex IV Part A – map of the technical file
 

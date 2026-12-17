@@ -99,5 +99,5 @@ guides - are not redistributed here. Obtain them from the respective manufacture
 ## License
 
 The PCB design files, schematic, BOM and manufacturing data are released under the CERN Open Hardware
-Licence Version 2 - Strongly Reciprocal (**CERN-OHL-S**), see
-[LICENSE_CERN_OHL_S_V2.txt](../LICENSE_CERN_OHL_S_V2.txt).
+Licence Version 2 - Weakly Reciprocal (**CERN-OHL-W**), see
+[LICENSE_CERN_OHL_W_V2.txt](../LICENSE_CERN_OHL_W_V2.txt).
