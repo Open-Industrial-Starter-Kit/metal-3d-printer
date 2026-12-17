@@ -50,6 +50,11 @@ Specifications
 | Focal length / focus | 40 mm, fixed focus with adjustment lever |
 | Spot size at 60 W | 0.15 × 0.25 mm (rectangular) |
 
+No independent power measurement was made at the powder bed. The module delivers roughly
+**17% above its nominal 60 W**, and every **S** value in this repository is a percentage of
+the 60 W mode rather than of the measured output - which is part of the energy-accounting
+discrepancy discussed in the thesis.
+
 ### Fiber laser source specifications
 
 | Property | Value |
@@ -181,6 +186,10 @@ A systematic process-parameter campaign of twenty-two builds was carried out on 
 
 - **[Machine and Process Settings](settings/OISK_Metal_3D_Printer_Settings.xlsx)**
 
+Every energy density on this page carries **±15% uncertainty**, set by the measured spread
+and drift of the laser module. The campaign and its analysis are published in full in the
+thesis listed under [Publications](#publications); the workbook cites it sheet by sheet.
+
 ### Validated recipe
 
 The table below is the zone-by-zone configuration of the first geometrically complete 316L part produced on the machine - a closed hull, deck and cabin over 463 layers at 0.075 mm, built in approximately 6 hours. Power is commanded as the percentage **S** of the 60 W mode and feed **F** in mm/min; VED is the volumetric energy density P / (v · t · h).
@@ -191,21 +200,39 @@ The table below is the zone-by-zone configuration of the first geometrically com
 | Intermediate (engraved) | 5 | S45 / F4000 | 0.200 mm | 27.0 J/mm³ |
 | Bulk infill (vector) | 454 | S33 / F6000 | 0.200 mm | 13.2 J/mm³ |
 | Bulk contour, 3 lines | — | S40 / F6000 | 0.200 mm | 16.0 J/mm³ |
-| Flat surface skin | 14 | S30 / F3000 | 0.266 mm | 18.0 J/mm³ |
+| Flat surface skin | 14 cmd / 13 emitted | S30 / F3000 | 0.266 mm | 18.0 J/mm³ |
 | Slanted surface skin | 12 | S30 / F3500 | 0.200 mm | 20.6 J/mm³ |
 
-The full OLOS slicer settings record for this build is in the workbook, so the part can be reproduced on an OISK machine without reference to the thesis.
+Two entries in that table are not what was asked for. The flat skin's pitch is **0.266 mm
+emitted against 0.200 mm commanded** - a slicer defect found in the emitted G-code, and the
+only zone in the campaign where the two differ - and that zone emitted 13 layers where 14
+were commanded. The figures above are what the machine emitted, not what it was told.
+
+The full OLOS slicer settings record for this build is in the workbook, so the part can be reproduced on an OISK machine from the workbook alone.
 
 ### Process window
 
-| Regime | Energy density | Power / feed |
-| --- | --- | --- |
-| Validated lattice regime | 12-16 J/mm³ | S33-S35 / F6000 |
-| Solid-section bulk | 18-24 J/mm³ | see workbook |
-| Sacrificial anchor pad | 30-36 J/mm³ | S50-S55 / F3000 |
-| Anchoring layers | 27-44 J/mm³ | S45-S55 / F3000-F4000 |
+| Regime | Energy density | Power / feed | Notes |
+| --- | --- | --- | --- |
+| Campaign entry (Phase 1-2) | 36-48 J/mm³ | see workbook | In or near the indicative fusion band - and it fails at height: Test 3 delaminates at 48 J/mm³ beyond 3-4 mm |
+| Validated lattice regime | 12-16 J/mm³ | S33-S35 / F6000 | Sustained from Test 4 to Test 19; every full-height part of the campaign was built in it. Scans roughly a third of local area |
+| Solid-section bulk | 18-24 J/mm³ | see workbook | Not a regression - see the note below the table |
+| Sacrificial anchor pad | 30-36 J/mm³ | S50-S55 / F3000 | The highest sustained energy applied deliberately after Phase 2. It holds where the same energy failed in Test 3 because the pad is a few layers thick and sits straight on the plate |
+| Anchoring layers | 27-44 J/mm³ | S45-S55 / F3000-F4000 | The first and intermediate zones of the staged profile |
+| *Reference: 316L on 1064 nm fibre* | *50-60 J/mm³* | *n/a* | Indicative literature fusion window. The validated regime here sits a factor of 3-4 below it - an explicitly thermally shaped window |
 
 The central result of the campaign is that the achievable process window on this platform is bounded by **thermal boundary conditions** rather than by the laser or by parameter choice: static in-band energy densities fail as build height grows, while a height-staged power and feed profile sustains builds at a nominally sub-threshold 12-16 J/mm³ by exploiting accumulated substrate heat. The measured platform signature is a constant additive dimensional deviation of **+0.23 mm** and a melt track width of **0.38 mm**.
+
+**The window cannot be read as a single VED range.** A number here means something only
+together with the **scanned area fraction** it applies to. The validated 12-16 J/mm³ is a
+lattice regime that scans roughly a third of the local area; the same VED on a solid
+cross-section delivers four to five times the areal energy with about 2.5 times less dwell
+between layers. That is why the solid-section row sits higher than the validated one
+instead of reading as a regression - and why copying 12-16 J/mm³ onto a solid part is the
+one mistake this table invites.
+
+One further caution for anyone comparing rows: the laser was recalibrated during the
+campaign, so **S values from Tests 17-22 are not power-comparable with earlier ones**.
 
 > These are prototype research settings developed on one machine, not a qualified production process. They are published so the builds can be reproduced and improved on.
 
@@ -281,10 +308,11 @@ Next steps:
 - full open documentation release - BOM, CAD, assembly manual
 - further publication in preparation
 
-Publication
+Publications
 --
 
 - T. Redlich, D. Ingrassia, M. Moritz, M. Omer, *Towards an Open Source Metal 3D Printer: A Dual-Configuration LPBF Concept Based on Benchmarking and Design Analysis*, Procedia CIRP, Vol. 142 (2026) - open access
+- D. Tiwari, *Process Parameter Development for Laser Powder Bed Fusion of 316L Stainless Steel on the OISK Open-Source Platform*, Bachelor Thesis, Rhine-Waal University of Applied Sciences, 21.10.2026 - the source of the [Process Settings](#process-settings) section and of the published settings workbook
 
 Author
 --
