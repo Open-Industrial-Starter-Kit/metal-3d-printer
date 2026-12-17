@@ -224,7 +224,8 @@ The central result of the campaign is that the achievable process window on this
 <br>
 
 The parts above are the diode configuration's. The fiber configuration's first part is the
-test cube printed with the galvo in December 2026; it is a geometry result, and its process
+test cube printed with the galvo in December 2026, sliced on the galvo route of this
+repository's own [slicer app](slicer-control-app); it is a geometry result, and its process
 record is still being developed, so it is not yet published here as a benchmark. *Photograph
 in preparation.*
 
@@ -237,7 +238,7 @@ Files
 - **[BOM](OISK_Metal_3D_Printer_BOM_Preliminary.xlsx)** - machine BOM, *preliminary*
 - **[PCB BOM](pcb/BOM/MetalPrinterV2_BOM_2026-06-15.xlsx)** - Control Board V2, 142 line items
 - **[Firmware](firmware)** - firmware architecture of the three RP2350B CPUs; source code *in preparation*
-- **[Slicer Control App](slicer-control-app)** - desktop slicer and machine control app (PySide6 / Qt); *starting point copied from the Piccola CNC CAM app, port to this machine in progress*
+- **[Slicer Control App](slicer-control-app)** - desktop slicer and machine control app (PySide6 / Qt). Two slicing routes, **Gantry** and **Galvo**; the galvo route sliced the test cube the fiber configuration printed. *Started as a copy of the Piccola CNC CAM app; the port to this machine is still in progress*
 - **[Assembly Manual](Assembly_Manual)** - interactive step-by-step assembly manual in the browser, built on [Online Documentation](https://github.com/satshas/Online-Documentation) as the OLSK machines use it; *the 30 steps, parts and remarks are this machine's, and the 3D is the machine's own geometry, converted from the published STEP model*
 - **[PCB Schematic](pcb/MetalPrinter_V2_Schematic.pdf)** - Control Board V2, 9 sheets
 - **Machine Wiring** - draft connection diagrams for the 230 V and 24 V sides, in the assembly manual's steps 10.1 and 10.2 ([101_Wiring_AC.svg](Assembly_Manual/public/101_Wiring_AC.svg), [102_Wiring_DC.svg](Assembly_Manual/public/102_Wiring_DC.svg)); the DC sheet draws the board to scale from its own STEP model. *Draft: what is fitted today, with the planned safety chain shown dashed*
@@ -249,10 +250,13 @@ Status
 Control Board V2 ran a sliced part with the galvanometer scanner and the RFL-C200A over a
 recoated powder bed, layer by layer, with all three CPUs synchronised from one program -
 scanning, laser gating and the linear axes that lay each layer of powder. A **test cube**
-came off that build: the first part printed with the galvo on this machine. It is a
-geometry and synchronisation result rather than a process one - the 316L parameters for
-this source are still being developed, so the cube does not yet carry the density and
-dimensional record that the diode part does. With the validated diode configuration
+came off that build: the first part printed with the galvo on this machine. It was sliced
+in this repository's own [slicer and control app](slicer-control-app), on its **Galvo**
+route - the one that emits `M610`/`M611`/`M600` blocks so the gantry only recoats and the
+mirrors scan - so the program the board ran came from this project rather than from OLOS.
+It is a geometry and synchronisation result rather than a process one - the 316L
+parameters for this source are still being developed, so the cube does not yet carry the
+density and dimensional record that the diode part does. With the validated diode configuration
 alongside it, the machine is dual-source in operation.
 
 Current work on the machine:
