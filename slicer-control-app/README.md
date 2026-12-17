@@ -456,9 +456,21 @@ The slicing engine is OLOS's, vendored and adapted;
 [`slicer/README.md`](slicer/README.md) covers what it is, what had to change,
 and what is still unverified.
 
-**Nothing has been printed with it yet.** Two things stop a sliced program
-running, both reported in the panel before anything is exported, and both
-decisions about the machine rather than about the slicer: CPU-B's soft limits
-are still the Piccola envelope and reject OLOS's bed reference *silently* during
-a job, and the build piston's direction convention is unsettled. Both are
-written up in `slicer/README.md`.
+**A part has been printed with it.** In December 2026 the galvo route sliced a
+test cube and the machine built it - powder routine, scan, recoat, layer after
+layer, with the fiber laser armed by hand. It is the first part printed from
+this app, and the first from the fiber configuration.
+
+Nothing refuses a sliced program on either side any more. The two blockers this
+section used to list are closed: CPU-B's soft limits were Piccola's envelope and
+rejected OLOS's bed reference *silently* during a job, and the build piston's
+direction convention was unsettled. What replaced them is written up in
+`slicer/README.md` - soft limits gated off on both sides until this machine's
+envelope is measured, and the piston's step confirmed positive, OLOS's
+convention rather than the inherited envelope's sign.
+
+What is left is calibration, not a blocker. Bed offset X/Y are still the
+inherited pair, the scan field map is still nominal, and the galvo panel's
+speeds and powers are a published starting point rather than a parameter set
+measured here. The cube shows the path from model to built part works end to
+end; it does not qualify the numbers that path carried.
